@@ -101,6 +101,8 @@ class DelegationCallsTest {
         var items = (Map<String, Object>) properties.get("calls").get("items");
         assertEquals("object", items.get("type"));
         assertEquals(List.of("tool"), items.get("required"));
+        var callProperties = (Map<String, Map<String, Object>>) items.get("properties");
+        assertEquals("boolean", callProperties.get("again").get("type"), "a call says it means it again as a flag");
         Object required = delegate.inputSchema().get("required");
         assertTrue(required == null || !((List<String>) required).contains("goal"), String.valueOf(required));
         assertTrue(delegate.description().contains("put them in 'calls'"), delegate.description());
@@ -271,8 +273,8 @@ class DelegationCallsTest {
         var refused = executor(new Scripted(), new Usage(), ha).execute(calls("", c("ha_api", check)), ctx, UNCOUNTED);
         assertFalse(refused.ok());
         assertEquals(1, ha.calls.size(), "an identical change, not marked, is not made again");
-        assertTrue(refused.text().contains("A call meant to run again on what has changed since says \"again\": true."),
-                refused.text());
+        assertTrue(refused.text().contains("A check, a read or a trigger meant to run again on what has changed since "
+                + "says \"again\": true -- never a message already sent."), refused.text());
 
         List<DelegationPlan.Call> written = LocalExecutor.calls(List.of(
                 Map.of("tool", "ha_api", "params", check, "again", true)));

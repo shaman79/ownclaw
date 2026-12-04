@@ -266,6 +266,10 @@ class DynamicSkillOutputTest {
         var skill = (DynamicSkill) new DynamicSkillRegistry(cfg, null, null, null, null, null, null).loadSkill(dir);
         assertEquals(900, skill.silenceFor(Map.<String, Object>of("timeout", "86400000")));
         assertEquals(460, skill.silenceFor(Map.<String, Object>of("timeout", "400")));
+        cfg.getTasks().setStallTimeout(0);
+        var unwatched = (DynamicSkill) new DynamicSkillRegistry(cfg, null, null, null, null, null, null).loadSkill(dir);
+        assertEquals(460, unwatched.silenceFor(Map.<String, Object>of("timeout", "400")),
+                "a stall timeout of 0 turns the watchdog off: it bounds nothing");
         // Mutation: drop setLongestSilence from loadSkill -> a timeout in milliseconds holds a run for a day.
     }
 

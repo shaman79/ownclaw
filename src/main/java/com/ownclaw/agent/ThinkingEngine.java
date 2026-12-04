@@ -1066,7 +1066,7 @@ public class ThinkingEngine {
         sb.append("    that fails; with no goal their results come back to you. A call the same as\n");
         sb.append("    one that already succeeded in this task is not run again: add again: true to\n");
         sb.append("    one meant to run again on what has changed since -- a configuration checked\n");
-        sb.append("    again after an edit.\n");
+        sb.append("    again after an edit; never a message already sent.\n");
         sb.append("  steps (optional): [{description, tool, params}] only when the order matters\n");
         sb.append("    and you already know it. Omit it rather than guess at params.\n");
         sb.append("  tools: comma-separated exact names of the tools it will need. Only these,\n");

@@ -196,7 +196,7 @@ public final class SpecialActionSchemas {
                                     + "one that already succeeded in this task -- the same tool and "
                                     + "arguments -- is not run again: add \"again\": true to one meant to "
                                     + "run again on what has changed since, as a configuration checked "
-                                    + "again after an edit."),
+                                    + "again after an edit -- never a message already sent."),
                             // A string, not an array: OpenAI rejects an array schema with no
                             // items, and one bad schema fails every request that carries it.
                             "tools", ToolParam.optional("string", "Comma-separated exact names of "
@@ -321,7 +321,10 @@ public final class SpecialActionSchemas {
         call.put("type", "object");
         call.put("properties", ordered(
                 "tool", ordered("type", "string", "description", "The tool's exact name."),
-                "params", ordered("type", "object", "description", "Its arguments, as the tool takes them.")));
+                "params", ordered("type", "object", "description", "Its arguments, as the tool takes them."),
+                "again", ordered("type", "boolean", "description", "True when the same call already succeeded in "
+                        + "this task and is meant to run again on what has changed since: a check, a read or a "
+                        + "trigger -- never a message already sent.")));
         call.put("required", List.of("tool"));
         properties.get("calls").put("items", call);
         return spec;

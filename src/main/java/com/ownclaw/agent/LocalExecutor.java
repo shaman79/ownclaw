@@ -1389,9 +1389,18 @@ public class LocalExecutor {
         // that failed in this delegation stops the calls, so a failure is never tried again here.
         Artifact triedHere = again ? null : priorSideEffect(target, params, mine, false);
         Artifact doneInTask = again ? null : priorSideEffect(target, params, parentContext.artifacts(), true);
+        if (again) {
+            // Said, so that a repeat the cloud asked for reads as asked for: the tool and the handle only.
+            Artifact earlier = priorSideEffect(target, params, parentContext.artifacts(), true);
+            if (earlier != null) {
+                log.info("Delegation call {}: '{}' made again, as the cloud's call said -- the same call succeeded as {}.",
+                        turn, target.name(), earlier.handle());
+            }
+        }
         if (triedHere != null || doneInTask != null) {
             // The cloud is told how its call says it means it; the local model, which loops, is not.
-            String meant = byCode ? " A call meant to run again on what has changed since says \"again\": true." : "";
+            String meant = byCode ? " A check, a read or a trigger meant to run again on what has changed since says "
+                    + "\"again\": true -- never a message already sent." : "";
             return triedHere != null
                     ? "Not run: you already made exactly this " + action.tool + " call in this "
                             + "delegation, and it " + (triedHere.succeeded() ? "succeeded" : "FAILED")
