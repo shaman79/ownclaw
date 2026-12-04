@@ -511,18 +511,47 @@ final class References {
 
     /**
      * One field of a JSON result, or null: the field of exactly that name, or for {@code #k} the
-     * k-th in key order. Never a guess: matching a name by its beginning turned refusals into
-     * silent wrong answers -- "body" matched body_html, "o" matched ok, and the owner got an
-     * email whose whole body was "true". A result is JSON as {@link ToolResult#jsonObject} reads
-     * it, the reading the descriptor that offered the field was made from.
+     * k-th in key order -- or a field inside one, by the path to it ({@link #at}). Never a guess:
+     * matching a name by its beginning turned refusals into silent wrong answers -- "body" matched
+     * body_html, "o" matched ok, and the owner got an email whose whole body was "true". A result
+     * is JSON as {@link ToolResult#jsonObject} reads it, the reading the descriptor that offered
+     * the field was made from.
      */
     private static String field(String output, ArtifactRef ref) {
         JsonNode node = ToolResult.jsonObject(output);
         if (node == null) return null;
         Integer k = ref.position();
-        JsonNode value = k == null ? node.get(ref.field()) : nth(node, k);
+        JsonNode value = k == null ? at(node, ref.field(), 0) : nth(node, k);
         if (value == null || value.isNull()) return null;
         return value.isTextual() ? value.asText() : value.toString();
+    }
+
+    /**
+     * The value at {@code path} from {@code from} inside {@code node}, or null: a key of exactly
+     * the rest of the path -- an entity id is a key with dots in it, "sensor.example_soc" -- or else
+     * a key or a list's item by its number up to a dot, and the path after the dot inside it:
+     * {{3.data.flow_id}}, {{3.data.0.state}}. Every result of Home Assistant's API is under
+     * "data", and the cloud model wrote such paths, which were refused as fields the result did
+     * not have (2 December 2026). Each step is an exact key; the whole key before a shorter one.
+     * A value is reached only through its one parent, so each is looked in at most once for each
+     * dot of the path: keys made to share their beginnings cost a lookup each, never more.
+     */
+    private static JsonNode at(JsonNode node, String path, int from) {
+        JsonNode whole = child(node, path.substring(from));
+        if (whole != null) return whole;
+        for (int dot = path.indexOf('.', from); dot > from; dot = path.indexOf('.', dot + 1)) {
+            JsonNode step = child(node, path.substring(from, dot));
+            JsonNode found = step == null || dot + 1 >= path.length() ? null : at(step, path, dot + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** An object's value of exactly {@code key}, or a list's item numbered {@code key} from 0; else null. */
+    private static JsonNode child(JsonNode node, String key) {
+        if (node.isObject()) return node.get(key);
+        if (node.isArray() && key.matches("[0-9]{1,9}")) return node.get(Integer.parseInt(key));
+        return null;
     }
 
     /** The k-th field of an object, in key order, or null when it has fewer. */

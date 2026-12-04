@@ -1063,7 +1063,10 @@ public class ThinkingEngine {
         sb.append("    else, exactly as written -- seconds, where the local model types each call it\n");
         sb.append("    makes at a few tokens a second. In params {{N}} is the task's result N and\n");
         sb.append("    {{call1}} (or {{call1.field}}) the first call's result. They stop at the first\n");
-        sb.append("    that fails; with no goal their results come back to you.\n");
+        sb.append("    that fails; with no goal their results come back to you. A call the same as\n");
+        sb.append("    one that already succeeded in this task is not run again: add again: true to\n");
+        sb.append("    one meant to run again on what has changed since -- a configuration checked\n");
+        sb.append("    again after an edit.\n");
         sb.append("  steps (optional): [{description, tool, params}] only when the order matters\n");
         sb.append("    and you already know it. Omit it rather than guess at params.\n");
         sb.append("  tools: comma-separated exact names of the tools it will need. Only these,\n");

@@ -489,6 +489,7 @@ class DelegationBehaviourTest {
 
         assertEquals(1, smtp.calls.size());
         assertTrue(llm.allSeen().contains("attempted once per delegation"));
+        assertFalse(llm.allSeen().contains("\"again\""), "the local model, which loops, is not told a way past");
     }
 
     @Test

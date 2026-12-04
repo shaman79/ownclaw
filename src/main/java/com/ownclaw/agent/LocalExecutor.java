@@ -337,7 +337,7 @@ public class LocalExecutor {
             @SuppressWarnings("unchecked")
             Map<String, Object> args = (Map<String, Object>) params;
             String reply = act(new ExecutorAction(false, null, call.tool(), args), parentContext,
-                    mine, given, true, plan, i + 1, null, true);
+                    mine, given, true, plan, i + 1, null, true, call.again());
             if (mine.size() == had) {
                 return callsStopped(plan, i, "call " + (i + 1) + " (" + call.tool() + ") was not run. " + reply, mine);
             }
@@ -878,7 +878,7 @@ public class LocalExecutor {
                     read = true;
                 } else {
                     int had = mine.size();
-                    reply = act(action, parentContext, mine, given, nativeTools, plan, turn, words, false);
+                    reply = act(action, parentContext, mine, given, nativeTools, plan, turn, words, false, false);
                     if (mine.size() == had) didNotRun = i + 1;
                     else {
                         words = null;   // said once, above the call that ran
@@ -1241,10 +1241,12 @@ public class LocalExecutor {
      *               ({@link #runCalls}): nothing of it was typed by the local model, so it is not
      *               held to the rule against retyping, and the owner's chat shows it as the call
      *               it is
+     * @param again  the cloud wrote that call to run though the same call succeeded earlier in the
+     *               task ({@link DelegationPlan.Call#again}): it is not refused as a repeat
      */
     private String act(ExecutorAction action, AgentContext parentContext, List<Artifact> mine,
                        List<Artifact> given, boolean nativeTools, DelegationPlan plan, int turn,
-                       String words, boolean byCode) {
+                       String words, boolean byCode, boolean again) {
         if (action.tool == null || action.tool.isBlank()) {
             // Local LLM produced something unparseable — tell it, so it can recover
             return nativeTools
@@ -1378,17 +1380,26 @@ public class LocalExecutor {
         // never repeated anywhere in the task. The earlier output is not shown: showing an
         // earlier delegation's output is how a PRIVATE result reached the local model and
         // then, reworded in its summary, the cloud.
-        Artifact triedHere = priorSideEffect(target, params, mine, false);
-        Artifact doneInTask = priorSideEffect(target, params, parentContext.artifacts(), true);
+        //
+        // Unless the cloud says it means it ({@code again}): one of its exact calls, written whole,
+        // after it read what the first did -- a configuration checked again after the edit that
+        // fixed it, an automation triggered again after it changed, a state read again after a
+        // wait, a second helper made by the same opening request. Each was refused on 2 and 3
+        // December 2026, and the cloud changed an argument that did not matter to get past. A call
+        // that failed in this delegation stops the calls, so a failure is never tried again here.
+        Artifact triedHere = again ? null : priorSideEffect(target, params, mine, false);
+        Artifact doneInTask = again ? null : priorSideEffect(target, params, parentContext.artifacts(), true);
         if (triedHere != null || doneInTask != null) {
+            // The cloud is told how its call says it means it; the local model, which loops, is not.
+            String meant = byCode ? " A call meant to run again on what has changed since says \"again\": true." : "";
             return triedHere != null
                     ? "Not run: you already made exactly this " + action.tool + " call in this "
                             + "delegation, and it " + (triedHere.succeeded() ? "succeeded" : "FAILED")
                             + ". A change is attempted once per delegation. Move on, or finish "
-                            + "and say what happened."
+                            + "and say what happened." + meant
                     : "Not run: an identical " + action.tool + " call already succeeded earlier "
                             + "in this task. It changes something, so it is never done twice. "
-                            + "Move to the next step, or finish.";
+                            + "Move to the next step, or finish." + meant;
         }
 
         // One thing neither guard catches: a result typed out again by hand instead of passed
@@ -1607,7 +1618,8 @@ public class LocalExecutor {
                 throw new IllegalArgumentException(which + "'s \"params\" must be an object of argument "
                         + "names to values.");
             }
-            calls.add(new DelegationPlan.Call(tool.strip(), params));
+            calls.add(new DelegationPlan.Call(tool.strip(), params,
+                    Boolean.TRUE.equals(call.get("again")) || "true".equals(call.get("again"))));
         }
         return calls;
     }

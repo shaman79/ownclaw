@@ -236,17 +236,75 @@ class DynamicSkillOutputTest {
 
     /** ...stalled after {@code timeoutSec} without output. */
     private ToolResult runPython(String code, int timeoutSec) throws Exception {
+        return skill(code, timeoutSec, Map.of()).execute(Map.of(), new ToolExecutionContext("u1", "t1", null,
+                () -> false, null, List.of()));
+    }
+
+    /** A skill of {@code code}, declaring {@code parameters}, stalled after {@code timeoutSec} without output. */
+    private DynamicSkill skill(String code, int timeoutSec, Map<String, ToolParam> parameters) throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("skills/smtp_send_email"));
         Files.writeString(dir.resolve("skill.py"), code);
         var cfg = new OwnClawConfig();
         cfg.getSandbox().setPythonPath("python3");
         var env = new PythonEnvironmentService(cfg, com.ownclaw.sandbox.JailTestKit.off());
-        var skill = new DynamicSkill("smtp_send_email", "sends mail", Map.of(), dir, false, true, timeoutSec,
+        // No progress callback, as on a self-heal retry: nobody intercepts a progress report.
+        return new DynamicSkill("smtp_send_email", "sends mail", parameters, dir, false, true, timeoutSec,
                 new ProcessSandbox(com.ownclaw.sandbox.JailTestKit.off()), env, List.of(), null, List.of(), null,
                 null, null);
-        // No progress callback, as on a self-heal retry: nobody intercepts a progress report.
-        return skill.execute(Map.of(), new ToolExecutionContext("u1", "t1", null, () -> false,
-                null, List.of()));
+    }
+
+    @Test
+    @DisplayName("a skill loaded as production loads it is allowed no more silence than the owner's tasks.stall-timeout")
+    void theRegistryBoundsTheSilence() throws Exception {
+        Path dir = Files.createDirectories(tmp.resolve("skills/wait_for"));
+        Files.writeString(dir.resolve("SKILL.yaml"), String.join("\n", "name: wait_for", "description: Waits.",
+                "timeout: 120", "parameters:", "  timeout:", "    type: string", "    description: Timeout seconds",
+                "    required: false") + "\n");
+        Files.writeString(dir.resolve("skill.py"), "def run(params):\n    return {'output': 'ok'}\n");
+        var cfg = new OwnClawConfig();
+        cfg.getTasks().setStallTimeout(900);
+        var skill = (DynamicSkill) new DynamicSkillRegistry(cfg, null, null, null, null, null, null).loadSkill(dir);
+        assertEquals(900, skill.silenceFor(Map.<String, Object>of("timeout", "86400000")));
+        assertEquals(460, skill.silenceFor(Map.<String, Object>of("timeout", "400")));
+        // Mutation: drop setLongestSilence from loadSkill -> a timeout in milliseconds holds a run for a day.
+    }
+
+    @Test
+    @DisplayName("a call that asks for a longer timeout may wait that long in silence: sleep 330 with a timeout of 400 was ended at 120 s (3 Dec 2026)")
+    void aCallsOwnTimeoutIsNoStall() throws Exception {
+        // Past the sandbox's first look at the silence, 5 s in.
+        String code = "import time\ndef run(params):\n    time.sleep(7)\n    return {'success': True, 'output': 'waited'}\n";
+        var declared = Map.of("timeout", ToolParam.optional("string", "Timeout seconds"));
+        var context = new ToolExecutionContext("u1", "t1", null, () -> false, null, List.of());
+        var asked = skill(code, 2, declared).execute(Map.<String, Object>of("timeout", "3"), context);
+        assertTrue(asked.success(), asked.output());
+        assertTrue(asked.output().startsWith("waited"), asked.output());
+
+        var notAsked = skill(code, 2, declared).execute(Map.of(), context);
+        assertTrue(notAsked.output().startsWith("Skill 'smtp_send_email' stalled (no output for 2s)."), notAsked.output());
+        // Mutation: run with the skill's own timeout whatever the call asked -> the wait is ended at 2 s.
+    }
+
+    @Test
+    @DisplayName("only a timeout the skill declares, and a number of seconds above its own, lengthens the silence a run is allowed")
+    void whatTheCallsTimeoutIs() throws Exception {
+        String code = "def run(params):\n    return {'output': 'ok'}\n";
+        var declared = skill(code, 120, Map.of("timeout", ToolParam.optional("string", "Timeout seconds")));
+        assertEquals(460, declared.silenceFor(Map.<String, Object>of("timeout", "400")), "a minute beyond it, for the skill's own answer");
+        assertEquals(460, declared.silenceFor(Map.<String, Object>of("timeout", 400)));
+        assertEquals(461, declared.silenceFor(Map.<String, Object>of("timeout", "400.2")));
+        assertEquals(120, declared.silenceFor(Map.<String, Object>of("timeout", "30")), "never shorter than the skill's own");
+        for (String no : List.of("", "soon", "-5", "0", "NaN", "Infinity")) {
+            assertEquals(120, declared.silenceFor(Map.<String, Object>of("timeout", no)), no);
+        }
+        assertEquals(120, declared.silenceFor(Map.<String, Object>of()));
+        declared.setLongestSilence(1200);
+        assertEquals(1200, declared.silenceFor(Map.<String, Object>of("timeout", "86400000")),
+                "never past the silence a task may have: a timeout in milliseconds held the task for a day");
+        assertEquals(1200, declared.silenceFor(Map.<String, Object>of("timeout", "1e30")));
+        assertEquals(460, declared.silenceFor(Map.<String, Object>of("timeout", "400")));
+        var undeclared = skill(code, 120, Map.of());
+        assertEquals(120, undeclared.silenceFor(Map.<String, Object>of("timeout", "400")), "a skill that takes no timeout ends nothing itself");
     }
 
     @Test

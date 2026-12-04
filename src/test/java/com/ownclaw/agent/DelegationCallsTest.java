@@ -35,7 +35,7 @@ class DelegationCallsTest {
     }
 
     static DelegationPlan.Call c(String tool, Map<String, Object> params) {
-        return new DelegationPlan.Call(tool, params);
+        return new DelegationPlan.Call(tool, params, false);
     }
 
     /** A lane that counts how often the local model was taken. */
@@ -258,6 +258,60 @@ class DelegationCallsTest {
         assertEquals(1, smtp.calls.size(), "one email");
         assertFalse(again.ok());
         assertTrue(again.text().contains("already succeeded earlier in this task"), again.text());
+    }
+
+    @Test
+    @DisplayName("a call the cloud means to run again says so: a config checked again after an edit runs; the same call not marked is refused, and the cloud is told how")
+    void theCloudSaysItMeansItAgain() {
+        var ha = new FakeTool("ha_api", true, List.of(), p -> ToolResult.success("{\"ok\": true}"));
+        var ctx = task();
+        var check = Map.<String, Object>of("method", "POST", "path", "/api/config/core/check_config");
+        assertTrue(executor(new Scripted(), new Usage(), ha).execute(calls("", c("ha_api", check)), ctx, UNCOUNTED).ok());
+
+        var refused = executor(new Scripted(), new Usage(), ha).execute(calls("", c("ha_api", check)), ctx, UNCOUNTED);
+        assertFalse(refused.ok());
+        assertEquals(1, ha.calls.size(), "an identical change, not marked, is not made again");
+        assertTrue(refused.text().contains("A call meant to run again on what has changed since says \"again\": true."),
+                refused.text());
+
+        List<DelegationPlan.Call> written = LocalExecutor.calls(List.of(
+                Map.of("tool", "ha_api", "params", check, "again", true)));
+        assertTrue(written.get(0).again(), "read from the cloud's call as it writes it");
+        var meant = executor(new Scripted(), new Usage(), ha).execute(calls("", written.get(0)), ctx, UNCOUNTED);
+        assertTrue(meant.ok(), meant.text());
+        assertEquals(2, ha.calls.size(), "checked again, as the cloud meant");
+        // Mutation: ignore again -> the check after the fixing edit is refused, as on 3 December.
+    }
+
+    @Test
+    @DisplayName("a field inside a field is passed on: {{call1.data.flow_id}} from Home Assistant's answer (2 Dec 2026), a list's item by its number, an entity id as a key")
+    void aFieldInsideAField() {
+        var answers = new java.util.ArrayDeque<>(List.of(
+                "{\"ok\": true, \"status\": 200, \"data\": {\"type\": \"form\", \"flow_id\": \"F1\"}}",
+                "{\"ok\": true, \"data\": [{\"state\": \"off\"}, {\"state\": \"on\"}], \"a.b\": \"whole\", \"a\": {\"b\": \"inner\"}}",
+                "{\"ok\": true, \"data\": {\"sensor.example_soc\": \"31\"}}",
+                "{\"ok\": true}", "{\"ok\": true}", "{\"ok\": true}", "{\"ok\": true}"));
+        var ha = new FakeTool("ha_api", true, List.of(), p -> ToolResult.success(answers.poll()));
+
+        var outcome = executor(new Scripted(), new Usage(), ha).execute(calls("",
+                c("ha_api", Map.of("method", "POST", "path", "/api/config/config_entries/flow")),
+                c("ha_api", Map.of("path", "/api/states")),
+                c("ha_api", Map.of("path", "/api/template")),
+                c("ha_api", Map.of("method", "POST", "path", "/api/config/config_entries/flow/{{call1.data.flow_id}}")),
+                c("ha_api", Map.of("path", "/x", "body", "{{call2.data.1.state}}")),
+                c("ha_api", Map.of("path", "/y", "body", "{{call2.a.b}} {{call3.data.sensor.example_soc}}"))), task(), UNCOUNTED);
+
+        assertTrue(outcome.ok(), outcome.text());
+        assertEquals("/api/config/config_entries/flow/F1", ha.calls.get(3).get("path"));
+        assertEquals("on", ha.calls.get(4).get("body"), "the second item of the list, counted from 0");
+        assertEquals("whole 31", ha.calls.get(5).get("body"), "a key with a dot, whole, before the path into another");
+
+        var missing = executor(new Scripted(), new Usage(), ha).execute(calls("",
+                c("ha_api", Map.of("path", "/z")),
+                c("ha_api", Map.of("path", "/z/{{call1.data.flow_id}}"))), task(), UNCOUNTED);
+        assertFalse(missing.ok());
+        assertTrue(missing.text().contains("names a field that result does not have"), missing.text());
+        // Mutation: look the path up as one key again -> the flow's id is refused, as on 2 December.
     }
 
     @Test

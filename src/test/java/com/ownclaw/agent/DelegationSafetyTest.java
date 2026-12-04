@@ -563,7 +563,7 @@ class DelegationSafetyTest {
         String body = composed(600);
         var echoed = List.of(step("smtp_send_email", Map.of(), "Sent:\n" + body));
         var plan = new DelegationPlan("", List.of(), List.of(), List.of(), Map.of(),
-                List.of(new DelegationPlan.Call("smtp_send_email", Map.of("body", body))));
+                List.of(new DelegationPlan.Call("smtp_send_email", Map.of("body", body), false)));
         String most = body.substring(0, 500);
         assertNull(LocalExecutor.retyped(sideEffecting("smtp_send_email"), Map.of("body", most), echoed,
                 LocalExecutor.planText(plan)));

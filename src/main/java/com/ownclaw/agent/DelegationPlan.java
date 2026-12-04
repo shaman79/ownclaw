@@ -71,8 +71,11 @@ public record DelegationPlan(
      *
      * @param tool   the tool's exact name
      * @param params its arguments as written: references and text handles are filled in when it runs
+     * @param again  the cloud means it to run though the same call succeeded earlier in the task:
+     *               what it acts on has changed since -- a configuration checked again after the
+     *               edit that fixed it, a state read again after a wait (LocalExecutor#act)
      */
-    public record Call(String tool, Map<String, Object> params) {
+    public record Call(String tool, Map<String, Object> params, boolean again) {
         public Call {
             params = params == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(params));
         }

@@ -121,6 +121,8 @@ public class DynamicSkill implements Tool {
     private final com.ownclaw.conversation.FileStorageService fileStorage;
     /** What gives a run on the host the system packages the skill declares; null where nothing does. */
     private volatile com.ownclaw.sandbox.HostPackages hostPackages;
+    /** See {@link #setLongestSilence}: unbounded until the registry sets it. */
+    private volatile int longestSilence = Integer.MAX_VALUE;
 
     /**
      * How many invocations of this skill are running right now.
@@ -272,6 +274,15 @@ public class DynamicSkill implements Tool {
      * the system packages it declares, without root ({@link com.ownclaw.sandbox.HostPackages}).
      */
     public void setHostPackages(com.ownclaw.sandbox.HostPackages hostPackages) { this.hostPackages = hostPackages; }
+
+    /**
+     * The longest silence a call may ask its run to be allowed ({@link #silenceFor}): the owner's
+     * tasks.stall-timeout, past which a task that makes no progress is stopped. While a skill runs
+     * that watchdog counts nothing -- the run is bounded by its own silence -- so a call cannot ask
+     * past it: a skill whose timeout means milliseconds, or one it never enforces, would hold the
+     * task, the skill's lock and the local model's lane for as long as the number said.
+     */
+    public void setLongestSilence(int seconds) { this.longestSilence = seconds; }
 
     /** Preferred container base image (e.g. "python:3.11-slim"), or null for system default. */
     public String containerImage() { return containerImage; }
@@ -529,6 +540,7 @@ public class DynamicSkill implements Tool {
     }
 
     private ToolResult run(Map<String, Object> params, ToolExecutionContext context) {
+        int silence = silenceFor(params);
         Path scriptPath = skillDir.resolve("skill.py");
         if (!Files.exists(scriptPath)) {
             return ToolResult.failure("Skill script not found: " + scriptPath, "Skill script not found: skill.py");
@@ -657,7 +669,7 @@ public class DynamicSkill implements Tool {
                 usedContainer = true;
                 result = containerSandbox.execute(
                         containerImageTag, "python3", runnerScript, skillDir,
-                        inputJson, timeoutSec,
+                        inputJson, silence,
                         context.progressCallback(), extraVolumes);
             } else {
                 // No container runtime: what the host lacks of the declared packages, unpacked
@@ -687,11 +699,11 @@ public class DynamicSkill implements Tool {
                 // Direct process execution (original path)
                 result = sandbox.execute(
                         resolution.python(), runnerScript, skillDir,
-                        inputJson, envVars, timeoutSec,
+                        inputJson, envVars, silence,
                         context.progressCallback(), readOnlyFor(resolution, readable), context.userId());
             }
 
-            ToolResult toolResult = withoutFileNames(interpret(result, runId), attachedFiles);
+            ToolResult toolResult = withoutFileNames(interpret(result, runId, silence), attachedFiles);
 
             // Self-heal: ModuleNotFoundError → install missing package → retry once. What the
             // retry returns is the answer, failure included: the package is in by then, and the
@@ -711,10 +723,10 @@ public class DynamicSkill implements Tool {
                 try {
                     pythonEnv.installPackages(skillDir, name, List.of(pkg), stoppedOf(context), settingUp(context));
                     SandboxResult retry = retrySelfHeal(stoppedOf(context), usedContainer, containerImageTag,
-                            runnerScript, skillDir, inputJson, envVars, timeoutSec, extraVolumes, readable,
+                            runnerScript, skillDir, inputJson, envVars, silence, extraVolumes, readable,
                             packages, context.userId());
                     if (retry != null) {
-                        toolResult = withoutFileNames(interpret(retry, runId), attachedFiles);
+                        toolResult = withoutFileNames(interpret(retry, runId, silence), attachedFiles);
                         log.info("Self-heal retry of skill '{}': {}", name,
                                 toolResult.success() ? "succeeded" : "failed");
                     }
@@ -884,13 +896,35 @@ public class DynamicSkill implements Tool {
     }
 
     /**
+     * How long a run of this call may print nothing before it is ended: the skill's own timeout,
+     * or -- when the skill declares a {@code timeout} parameter and the call asks for longer --
+     * that and a minute more, for the skill's own start and its answer once its timeout has passed,
+     * up to the longest silence a task may have ({@link #setLongestSilence}).
+     * A skill that takes a timeout ends what it runs itself when it passes, as shell_exec does, and
+     * a wait the call asked for is no stall: on 3 December 2026 a {@code sleep 330} with a timeout
+     * of 400 was ended at 120 s, and the cloud model waited again in pieces.
+     */
+    int silenceFor(Map<String, Object> params) {
+        if (params == null || !parameters.containsKey("timeout")) return timeoutSec;
+        Object value = params.get("timeout");
+        double asked;
+        try {
+            asked = value instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(value).strip());
+        } catch (NumberFormatException notANumber) {
+            return timeoutSec;
+        }
+        if (!(asked > 0) || Double.isInfinite(asked)) return timeoutSec;
+        return (int) Math.max(timeoutSec, Math.min(Math.ceil(asked) + 60, longestSilence));
+    }
+
+    /**
      * What a run of the skill returned: a stall with what it wrote before going quiet, a crash
      * with its stderr and whatever reached stdout, or the harness's result ({@link #parseOutput}).
      */
-    private ToolResult interpret(SandboxResult result, String runId) {
+    private ToolResult interpret(SandboxResult result, String runId, int silence) {
         if (result.timedOut()) {
             // What it wrote before it went quiet is the only evidence of where it hung.
-            String stalled = "Skill '" + name + "' stalled (no output for " + timeoutSec + "s).";
+            String stalled = "Skill '" + name + "' stalled (no output for " + silence + "s).";
             return ToolResult.failure(stalled + printed("stdout", result.stdout())
                     + printed("stderr", result.stderr()), withoutPrinted(stalled + printed("stderr", result.stderr()), result.stdout()));
         }

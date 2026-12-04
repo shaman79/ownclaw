@@ -192,7 +192,11 @@ public final class SpecialActionSchemas {
                                     + "order before anything else: [{\"tool\": \"exact_name\", \"params\": "
                                     + "{...}}]. Params hold real JSON values -- an object or a list where "
                                     + "the tool takes one. {{N}} is the task's result N and {{call1}} the "
-                                    + "first call's result, in the params as in the goal."),
+                                    + "first call's result, in the params as in the goal. A call the same as "
+                                    + "one that already succeeded in this task -- the same tool and "
+                                    + "arguments -- is not run again: add \"again\": true to one meant to "
+                                    + "run again on what has changed since, as a configuration checked "
+                                    + "again after an edit."),
                             // A string, not an array: OpenAI rejects an array schema with no
                             // items, and one bad schema fails every request that carries it.
                             "tools", ToolParam.optional("string", "Comma-separated exact names of "

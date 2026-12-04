@@ -479,6 +479,8 @@ public class DynamicSkillRegistry {
                 credentials, credentialVault, systemPackages, containerImage, containerSandbox,
                 fileStorage);
         skill.setHostPackages(hostPackages);
+        // Spring always gives the settings; a registry made with none reads declarations alone.
+        if (config != null) skill.setLongestSilence(config.getTasks().getStallTimeout());
         return skill;
     }
 
