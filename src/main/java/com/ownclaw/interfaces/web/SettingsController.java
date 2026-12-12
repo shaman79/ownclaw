@@ -86,6 +86,14 @@ public class SettingsController {
         result.put("local_installed", local.installed());
         result.put("local_usable", local.usable());
 
+        // The local model's context window: the one chosen (0 for the model's own maximum), and
+        // the steps to choose from below that maximum -- none while the model cannot be inspected.
+        Integer maximum = localModelCheck.knownModelContextLength(config.getExecutor().getModel());
+        result.put("ollama_context_window", config.getExecutor().getContextWindow());
+        result.put("ollama_context_max", maximum);
+        result.put("ollama_context_steps",
+                maximum == null ? java.util.List.of() : com.ownclaw.llm.LocalModelCheck.contextWindowSteps(maximum));
+
         return ResponseEntity.ok(result);
     }
 
@@ -157,6 +165,16 @@ public class SettingsController {
                     if (!m.isEmpty()) {
                         setupWizard.saveSetting("ollama_model", m);
                         config.getExecutor().setModel(m);
+                    }
+                }
+                case "ollama_context_window" -> {
+                    // 0 for the model's own maximum, or a step some model is offered; anything
+                    // else is ignored, as an unknown provider is.
+                    String tokens = value.strip();
+                    if (tokens.equals("0") || com.ownclaw.llm.LocalModelCheck.contextWindowSteps(Integer.MAX_VALUE)
+                            .stream().map(String::valueOf).anyMatch(tokens::equals)) {
+                        setupWizard.saveSetting("ollama_context_window", tokens);
+                        config.getExecutor().setContextWindow(Integer.parseInt(tokens));
                     }
                 }
                 default -> { /* ignore unknown keys */ }

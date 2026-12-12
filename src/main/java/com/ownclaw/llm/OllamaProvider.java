@@ -96,8 +96,9 @@ public class OllamaProvider implements LlmProvider {
      * speed sample's -- so every one streams, carries the same context settings, and is read and
      * reported the same way.
      * <p>
-     * num_ctx is the model's own context length ({@link LocalModelCheck#contextLength}), and it
-     * and shift are the same in every request because a request whose num_ctx or shift differs
+     * num_ctx is the context window the model is used with -- the owner's choice, or the model's
+     * own maximum ({@link LocalModelCheck#contextLength}) -- and it and shift are the same in
+     * every request because a request whose num_ctx or shift differs
      * from the loaded model's makes Ollama load the model again, which takes minutes on this
      * host. truncate and shift are off: left on, Ollama silently drops the oldest messages of a
      * prompt that does not fit, and silently slides the window during a reply that fills it.
@@ -110,7 +111,7 @@ public class OllamaProvider implements LlmProvider {
      *
      * @param http          the client, whose read timeout bounds the silence between two lines
      * @param body          the request; its stream, truncate, shift and num_ctx are set here
-     * @param contextLength the model's own context window
+     * @param contextLength the context window the model is used with
      * @return the last line ({@code "done": true}), with its {@code message} holding what every
      *         line carried: all of the content, all of the thinking and every tool call
      * @throws OutputTruncated when Ollama says the prompt is longer than the window

@@ -188,7 +188,7 @@ The run script builds automatically if the JAR doesn't exist yet. Open `http://l
 
 ### Configuration
 
-All settings are in `src/main/resources/application.yaml` and can be overridden with environment variables. Time vs cost, thinking effort and the cloud provider can also be changed on the settings page.
+All settings are in `src/main/resources/application.yaml` and can be overridden with environment variables. Time vs cost, thinking effort, the cloud provider and the local model's context window (4k, 8k, 16k … up to the model's maximum, the default) can also be changed on the settings page.
 
 | Variable | Default | Description |
 |---|---|---|

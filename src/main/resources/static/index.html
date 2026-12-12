@@ -4754,6 +4754,14 @@
             '<div class="settings-field">' +
                 '<label>Model</label>' +
                 '<input type="text" id="settings-ollama-model" value="' + escapeHtml(data.ollama_model || '') + '" placeholder="qwen2.5:14b">' +
+            '</div>' +
+            '<div class="settings-field">' +
+                '<label for="settings-ollama-context">Context window</label>' +
+                '<select id="settings-ollama-context">' + contextWindowOptions(data) + '</select>' +
+                '<div class="field-hint">How many tokens the local model holds at once: its prompt and its reply together. ' +
+                    'Smaller needs less memory on the Ollama host, and a long conversation is folded sooner; ' +
+                    'too small, and a call whose instructions and tools alone do not fit fails. ' +
+                    'A change makes Ollama load the model again on its next call, which takes a few minutes.</div>' +
             '</div>';
         view.appendChild(ollamaSection);
 
@@ -4833,6 +4841,28 @@
         return data.local_only ? 2 : (data.prefer_cost ? 1 : 0);
     }
 
+    /**
+     * The local model's context windows as choices: 4k, 8k, 16k ... below the model's maximum, then
+     * the maximum itself (0), the one chosen selected. A step chosen for a model with a larger
+     * maximum stays shown as chosen: this model is sent its own maximum instead.
+     */
+    function contextWindowOptions(data) {
+        var chosen = data.ollama_context_window || 0;
+        var maximum = data.ollama_context_max;
+        var steps = data.ollama_context_steps || [];
+        function tokens(n) { return Math.round(n / 1024) + 'k'; }
+        function option(value, label) {
+            return '<option value="' + value + '"' + (value === chosen ? ' selected' : '') + '>' + label + '</option>';
+        }
+        var options = steps.map(function(n) { return option(n, tokens(n)); }).join('') +
+            option(0, maximum ? 'Model\'s maximum (' + tokens(maximum) + ')' : 'Model\'s maximum');
+        if (chosen && steps.indexOf(chosen) < 0) {
+            options += option(chosen, tokens(chosen) + (maximum && chosen > maximum
+                ? ' (above this model\'s maximum, so ' + tokens(maximum) + ' is used)' : ''));
+        }
+        return options;
+    }
+
     /** The thinking effort's levels, as the settings page says them. */
     var EFFORT_HINTS = {
         low: 'Low: Claude thinks least -- fastest and cheapest. The local model also answers without reasoning first, so its steps are much faster.',
@@ -4883,6 +4913,9 @@
 
         var ollamaModel = document.getElementById('settings-ollama-model').value.trim();
         if (ollamaModel !== (originalData.ollama_model || '')) payload.ollama_model = ollamaModel;
+
+        var contextWindow = Number(document.getElementById('settings-ollama-context').value);
+        if (contextWindow !== (originalData.ollama_context_window || 0)) payload.ollama_context_window = String(contextWindow);
 
         if (Object.keys(payload).length === 0) {
             showSettingsToast('No changes to save', false);

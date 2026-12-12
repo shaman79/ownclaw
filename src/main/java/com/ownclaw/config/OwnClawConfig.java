@@ -62,6 +62,12 @@ public class OwnClawConfig {
          * to keep -- shown in the chat as "Remembered", with an Undo (FactCapture). On by default.
          */
         private boolean captureFacts = true;
+        /**
+         * The context window every local call is sent as num_ctx, in tokens: one of the steps the
+         * settings page offers (4k, 8k, 16k ...), or 0 for the model's own maximum, the default.
+         * A step above the model's maximum sends its maximum (LocalModelCheck#contextLength).
+         */
+        private int contextWindow = 0;
 
         public String getUrl() { return url; }
         public void setUrl(String url) { this.url = url; }
@@ -75,6 +81,8 @@ public class OwnClawConfig {
         public void setToolCallsAsText(boolean toolCallsAsText) { this.toolCallsAsText = toolCallsAsText; }
         public boolean isCaptureFacts() { return captureFacts; }
         public void setCaptureFacts(boolean captureFacts) { this.captureFacts = captureFacts; }
+        public int getContextWindow() { return contextWindow; }
+        public void setContextWindow(int contextWindow) { this.contextWindow = contextWindow; }
     }
 
     /**

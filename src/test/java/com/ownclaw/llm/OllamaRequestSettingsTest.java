@@ -2,21 +2,29 @@ package com.ownclaw.llm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ownclaw.config.LocalMode;
 import com.ownclaw.config.OwnClawConfig;
 import com.ownclaw.config.SetupWizardService;
+import com.ownclaw.config.ThinkingEffort;
+import com.ownclaw.conversation.MigratedDatabase;
+import com.ownclaw.interfaces.web.SettingsController;
 import com.ownclaw.observability.OpsService;
+import com.ownclaw.users.AuthService;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -110,5 +118,48 @@ class OllamaRequestSettingsTest {
                 "the probe shows the reply whole, never a cut of it");
         assertTrue(welcome.message().contains("speed: 2000.0 tok/s"),
                 "the sample read the streamed counters: " + welcome.message());
+    }
+
+    @Test
+    @DisplayName("the settings page offers 4k, 8k ... below the model's maximum; the one chosen is every sender's num_ctx, kept by a restart, and the maximum where it is larger")
+    void theChosenContextWindow(@TempDir Path tmp) throws Exception {
+        var db = MigratedDatabase.at(tmp.resolve("t.db"));
+        var config = new OwnClawConfig();
+        config.getExecutor().setUrl(startOllama());
+        config.getExecutor().setModel(MODEL);
+        var settings = new SetupWizardService(db, config, JSON, null, null) {
+            @Override public DiagnosticResult runDiagnostics() { return null; }
+        };
+        var check = new LocalModelCheck(config, JSON);
+        var controller = new SettingsController(settings, config,
+                new AuthService(null, null, config) {
+                    @Override public boolean isOwner(String userId) { return true; }
+                },
+                check, new LocalMode(config, settings), new ThinkingEffort(config, settings));
+
+        var shown = controller.getSettings("owner").getBody();
+        assertEquals(0, shown.get("ollama_context_window"), "the model's own maximum until one is chosen");
+        assertEquals(262_144, shown.get("ollama_context_max"));
+        assertEquals(List.of(4_096, 8_192, 16_384, 32_768, 65_536, 131_072), shown.get("ollama_context_steps"));
+
+        controller.updateSettings(Map.of("ollama_context_window", "32768"), "owner");
+        controller.updateSettings(Map.of("ollama_context_window", "30000"), "owner");
+        var restarted = new OwnClawConfig();
+        new SetupWizardService(db, restarted, JSON, null, null).applyOverrides();
+        assertEquals(32_768, restarted.getExecutor().getContextWindow(),
+                "a restart forgot the window, or one that is no step was taken");
+        assertEquals(List.of(32_768, 32_768, 32_768), numCtxSentByEverySender(config, check));
+
+        controller.updateSettings(Map.of("ollama_context_window", "524288"), "owner");
+        assertEquals(List.of(262_144, 262_144, 262_144), numCtxSentByEverySender(config, check));
+    }
+
+    /** The num_ctx the provider, the ops probe and the /setup sample each sent, in that order. */
+    private List<Integer> numCtxSentByEverySender(OwnClawConfig config, LocalModelCheck check) throws Exception {
+        chats.clear();
+        new OllamaProvider(config, JSON, check).chat(List.of(LlmMessage.user("hello")), new LlmRequestConfig(null, null, false));
+        new OpsService(config, null, null, null, null, null, null, JSON, check, com.ownclaw.sandbox.JailTestKit.off()).ollama();
+        new SetupWizardService(null, config, JSON, null, check).processStep(0, null);
+        return chats.stream().map(body -> body.path("options").path("num_ctx").asInt()).toList();
     }
 }

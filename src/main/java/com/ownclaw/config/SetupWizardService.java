@@ -302,6 +302,7 @@ public class SetupWizardService {
         getSetting("anthropic_model").ifPresent(model -> config.getMentor().setAnthropicModel(model));
         getSetting("ollama_url").ifPresent(url -> config.getExecutor().setUrl(url));
         getSetting("ollama_model").ifPresent(model -> config.getExecutor().setModel(model));
+        getSetting("ollama_context_window").ifPresent(tokens -> config.getExecutor().setContextWindow(Integer.parseInt(tokens)));
         getSetting("python_path").ifPresent(path -> config.getSandbox().setPythonPath(path));
         getSetting("mentor_model").ifPresent(model -> config.getMentor().setModel(model));
         getSetting("telegram_bot_token").ifPresent(token -> config.getTelegram().setBotToken(token));

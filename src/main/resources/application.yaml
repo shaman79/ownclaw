@@ -72,8 +72,10 @@ ownclaw:
       top-k: 20
       min-p: 0.0
       presence-penalty: 1.5
-    # No context-window setting: every local call is sent the model's own context length
-    # (num_ctx), read from Ollama's /api/show.
+    # The context window every local call is sent (num_ctx), in tokens: 0 is the model's own
+    # maximum, read from Ollama's /api/show; the settings page offers 4k, 8k, 16k ... below it
+    # (saved, so it survives a restart). One larger than the model's maximum sends its maximum.
+    context-window: 0
     # Ollama sends nothing while the model writes a tool call offered through its tools field, so
     # a model whose template writes calls in Qwen's text format is given its tools in the system
     # message instead, and its calls are read as they stream. false: tools go natively, as before.

@@ -102,11 +102,46 @@ public class LocalModelCheck {
         this.http = http;
     }
 
+    /** The smallest context window the owner can choose, 4k: the steps double from it. */
+    static final int SMALLEST_CONTEXT_WINDOW = 4096;
+
     /**
-     * A local model's context window in tokens: {@code <general.architecture>.context_length}
-     * from Ollama's {@code /api/show}. Every {@code /api/chat} this application sends carries it
-     * as num_ctx ({@link OllamaProvider#streamChat}), so the local model always has its whole
-     * window and never one chosen for it.
+     * The context window a local model is used with, in tokens: the one chosen on the settings
+     * page ({@link OwnClawConfig.Executor#getContextWindow}), or the model's own maximum
+     * ({@link #modelContextLength}) when none is chosen or the one chosen is larger. Every
+     * {@code /api/chat} this application sends carries it as num_ctx
+     * ({@link OllamaProvider#streamChat}), so all of them agree and Ollama keeps the model loaded.
+     *
+     * @throws LlmException when the model's maximum cannot be read
+     */
+    public int contextLength(String model) {
+        int maximum = modelContextLength(model);
+        int chosen = config.getExecutor().getContextWindow();
+        return chosen > 0 ? Math.min(chosen, maximum) : maximum;
+    }
+
+    /**
+     * The context windows the owner chooses from for a model whose own maximum is
+     * {@code maximum}: 4k, 8k, 16k, 32k ... each below it. The maximum itself is chosen as 0.
+     * With {@link Integer#MAX_VALUE}, every step any model can be given.
+     */
+    public static List<Integer> contextWindowSteps(int maximum) {
+        var steps = new ArrayList<Integer>();
+        for (long step = SMALLEST_CONTEXT_WINDOW; step < maximum; step *= 2) steps.add((int) step);
+        return steps;
+    }
+
+    /**
+     * The model's maximum, for the settings page: known from an {@code /api/show} already made for
+     * it, or null.
+     */
+    public Integer knownModelContextLength(String model) {
+        return model == null ? null : contextLengths.get(model);
+    }
+
+    /**
+     * A local model's own maximum context window in tokens:
+     * {@code <general.architecture>.context_length} from Ollama's {@code /api/show}.
      * <p>
      * Known from the first {@code /api/show} made for the model, whoever made it; for a model
      * none has been made for yet -- a substitute chosen at runtime, a model named by a request --
@@ -115,7 +150,7 @@ public class LocalModelCheck {
      *
      * @throws LlmException when Ollama cannot be asked, or does not say
      */
-    public int contextLength(String model) {
+    int modelContextLength(String model) {
         Integer known = contextLengths.get(model);
         if (known != null) return known;
         String url = config.getExecutor().getUrl();
@@ -240,7 +275,8 @@ public class LocalModelCheck {
             toolsCapable = capabilities.contains("tools");
             Integer window = contextLengths.get(model);
             log.info("Local model '{}' ready on {} (capabilities={}, context window {}, tool calls {})", model, url,
-                    capabilities, window == null ? "not stated by /api/show" : window + " tokens",
+                    capabilities, window == null ? "not stated by /api/show"
+                            : contextLength(model) + " of its " + window + " tokens",
                     !callsAsText.getOrDefault(model, false) ? "offered natively"
                             : config.getExecutor().isToolCallsAsText() ? "read as text as they stream"
                             : "offered natively (text calls switched off)");
