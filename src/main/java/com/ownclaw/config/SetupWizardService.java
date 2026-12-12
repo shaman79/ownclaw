@@ -49,7 +49,7 @@ public class SetupWizardService {
     /** Cached Ollama perf sample (best-effort), refreshed occasionally. */
     private volatile OllamaPerfSample lastOllamaPerf;
     private volatile long lastOllamaPerfAtMs;
-    private volatile String lastOllamaPerfModel;
+    private volatile String lastOllamaPerfSampled;
 
     public SetupWizardService(JdbcTemplate jdbc, OwnClawConfig config, ObjectMapper mapper,
                               ObjectProvider<com.ownclaw.interfaces.telegram.TelegramBotService> telegramBotProvider,
@@ -180,9 +180,11 @@ public class SetupWizardService {
         if (!checkOllama()) return Optional.empty();
 
         long now = System.currentTimeMillis();
-        // Cache for 10 minutes per model to avoid slowing down /setup.
+        // Cache for 10 minutes per model and context window to avoid slowing down /setup: another
+        // window is another load of the model, and can be another speed.
+        String sampled = modelName + " at " + config.getExecutor().getContextWindow();
         if (lastOllamaPerf != null
-            && Objects.equals(lastOllamaPerfModel, modelName)
+            && Objects.equals(lastOllamaPerfSampled, sampled)
             && (now - lastOllamaPerfAtMs) < TimeUnit.MINUTES.toMillis(10)) {
             return Optional.of(lastOllamaPerf);
         }
@@ -227,7 +229,7 @@ public class SetupWizardService {
             var sample = new OllamaPerfSample(promptTps, completionTps);
             lastOllamaPerf = sample;
             lastOllamaPerfAtMs = now;
-            lastOllamaPerfModel = modelName;
+            lastOllamaPerfSampled = sampled;
             return Optional.of(sample);
         } catch (Exception e) {
             log.debug("Failed to benchmark Ollama speed: {}", e.getMessage());
