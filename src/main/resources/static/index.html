@@ -4850,7 +4850,7 @@
         var chosen = data.ollama_context_window || 0;
         var maximum = data.ollama_context_max;
         var steps = data.ollama_context_steps || [];
-        function tokens(n) { return Math.round(n / 1024) + 'k'; }
+        function tokens(n) { return n % 1048576 === 0 ? n / 1048576 + 'M' : Math.round(n / 1024) + 'k'; }
         function option(value, label) {
             return '<option value="' + value + '"' + (value === chosen ? ' selected' : '') + '>' + label + '</option>';
         }
