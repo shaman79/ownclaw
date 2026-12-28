@@ -4181,6 +4181,9 @@ public class AgentLoop {
      * ({@link TaskChat#onLocalModel}), but only to whoever has it open, and unattended work has none.
      */
     private void tellOfOutage(AgentContext context, LlmProvider cloud, String because, boolean local) {
+        // OwnClaw stopping interrupts the calls under way, which look like lost connections.
+        SkillSelfRepair repairs = selfRepair;
+        if (repairs != null && repairs.isClosing()) return;
         if (!toldOfOutage.add(context.userId())) return;
         String userId = context.userId();
         delivery.deliver(userId, () -> conversationService.scheduledSession(userId),

@@ -358,6 +358,11 @@ public class SkillSelfRepair {
         closing = true;
     }
 
+    /** Whether OwnClaw is stopping, which interrupts every call under way. */
+    boolean isClosing() {
+        return closing;
+    }
+
     private boolean enabled() {
         return config.getSelfRepair().isEnabled();
     }
