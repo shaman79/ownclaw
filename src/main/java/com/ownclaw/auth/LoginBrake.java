@@ -14,9 +14,8 @@ import java.util.Map;
 /**
  * Slows down guessing a password: after {@link #FREE} failed logins in a row an address waits before
  * its next attempt, ten seconds at first and twice as long after each further failure, up to fifteen
- * minutes. A login that succeeds clears it, whoever's account it was: another user of this OwnClaw
- * can clear his own. Each address waits for its own failures only, so nobody can keep the owner out
- * by failing from somewhere else.
+ * minutes. A login that succeeds clears it, whichever account it was to. Each address waits for its
+ * own failures only, so nobody can keep the owner out by failing from somewhere else.
  */
 public final class LoginBrake {
 
@@ -75,8 +74,8 @@ public final class LoginBrake {
      * The address a login comes from: the visitor's as Cloudflare names it, which replaces whatever a
      * visitor sends under that name, or the connection's own when the request names none. Whoever
      * reaches this port or its proxy past Cloudflare can name any address: the local network, and the
-     * skills on this machine.
-     * An IPv6 address counts as its network's (the first 56 bits), which one household can have whole.
+     * skills on this machine. An IPv6 address counts as its network's (the first 56 bits), which one
+     * household can have whole.
      */
     public static String addressOf(HttpServletRequest request) {
         String visitor = request.getHeader("CF-Connecting-IP");

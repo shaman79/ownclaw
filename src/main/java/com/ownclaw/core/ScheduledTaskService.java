@@ -877,7 +877,7 @@ public class ScheduledTaskService {
      */
     static ZonedDateTime nextRun(String cronExpression, ZonedDateTime after) {
         CronExpression cron = CronExpression.parse(cronExpression);
-        if (cron.toString().split(" ")[2].startsWith("*")) return cron.next(after);
+        if (cron.toString().split("\\s+")[2].startsWith("*")) return cron.next(after);
         // From an hour back: at 03:10 on the day of the skipped hour, the 02:30 is still to come.
         LocalDateTime clock = cron.next(after.toLocalDateTime().minusHours(1));
         while (clock != null && !clock.atZone(after.getZone()).isAfter(after)) clock = cron.next(clock);

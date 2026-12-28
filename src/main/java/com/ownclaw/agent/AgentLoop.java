@@ -4182,8 +4182,9 @@ public class AgentLoop {
      * Tells the task's user, on Telegram and in the pinned chat of scheduled results, that the cloud
      * model cannot be used: once until it has answered again, and no more than once an hour, because
      * the answer to a call made before the outage, or a connection that comes and goes, ends none. A
-     * restart forgets who was told. The task's own chat says so too ({@link TaskChat#onLocalModel}),
-     * but only to whoever has it open, and unattended work has none.
+     * restart forgets who was told, and with the internet down Telegram is not reached either. The
+     * task's own chat says so too ({@link TaskChat#onLocalModel}), but only to whoever has it open,
+     * and unattended work has none.
      */
     private void tellOfOutage(AgentContext context, LlmProvider cloud, String because, boolean local) {
         // OwnClaw stopping interrupts the calls under way, which look like lost connections.
