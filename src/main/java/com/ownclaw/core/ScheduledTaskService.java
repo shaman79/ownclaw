@@ -98,6 +98,16 @@ public class ScheduledTaskService {
             log.info("Recovered {} scheduled tasks that were running during shutdown", recovered);
         }
 
+        // A next run is stored as an instant, worked out from the cron expression in the server's
+        // time zone. Worked out again here, so one from before the zone or the expression changed is
+        // not kept. One already due stays: it was missed while the server was down, and runs now.
+        for (var task : jdbc.queryForList("SELECT id, cron_expression FROM scheduled_tasks "
+                + "WHERE task_type = 'recurring' AND status IN ('active', 'paused') AND next_run_at > ?",
+                Instant.now().toString())) {
+            jdbc.update("UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?",
+                    calculateNextRun(String.valueOf(task.get("cron_expression"))).toString(), task.get("id"));
+        }
+
         int active = countActiveAll();
         log.info("Scheduled task service started — {} active tasks", active);
     }
@@ -155,12 +165,11 @@ public class ScheduledTaskService {
                                   Integer maxRuns) {
         refuseSecret(description);
         // Validate the cron expression
-        CronExpression cron = CronExpression.parse(cronExpression);
-        LocalDateTime nextRun = cron.next(LocalDateTime.now());
+        ZonedDateTime nextRun = nextRun(cronExpression, ZonedDateTime.now());
         if (nextRun == null) {
             throw new IllegalArgumentException("Cron expression never fires: " + cronExpression);
         }
-        Instant nextRunInstant = nextRun.atZone(ZoneId.systemDefault()).toInstant();
+        Instant nextRunInstant = nextRun.toInstant();
 
         long taskId = insertReturningId(
                 "INSERT INTO scheduled_tasks (user_id, task_type, description, cron_expression, "
@@ -369,13 +378,12 @@ public class ScheduledTaskService {
         if (tasks.isEmpty()) return "No scheduled tasks.";
 
         var sb = new StringBuilder("### Scheduled Tasks\n");
-        var fmt = DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault());
         for (var t : tasks) {
             String type = String.valueOf(t.get("task_type"));
             String status = String.valueOf(t.get("status"));
             String desc = String.valueOf(t.get("description"));
             String nextRun = t.get("next_run_at") != null
-                    ? fmt.format(Instant.parse(String.valueOf(t.get("next_run_at"))))
+                    ? formatTime(Instant.parse(String.valueOf(t.get("next_run_at"))))
                     : "—";
             String cron = t.get("cron_expression") != null
                     ? " [" + t.get("cron_expression") + "]"
@@ -430,7 +438,6 @@ public class ScheduledTaskService {
         if (cronExpression != null && taskType.equals("recurring")) {
             // Validate cron expression
             try {
-                CronExpression cron = CronExpression.parse(cronExpression.trim());
                 Instant nextRun = calculateNextRun(cronExpression.trim());
                 updates.add("cron_expression = ?");
                 params.add(cronExpression.trim());
@@ -584,7 +591,7 @@ public class ScheduledTaskService {
             taskStartTimes.put(taskId, System.currentTimeMillis());
 
             // Submit to task queue at P2 (background priority)
-            taskQueue.submit(userId, description, 2)
+            taskQueue.submitScheduled(userId, description)
                     .thenAccept(result -> {
                         // Every run used to land in onTaskCompleted. The exceptionally() branch
                         // below only fires if the future itself breaks, and the agent loop does
@@ -858,11 +865,20 @@ public class ScheduledTaskService {
     //  Helpers
     // ──────────────────────────────────────────────────────────────────────
 
+    /**
+     * When {@code cronExpression} next fires after {@code after}, in that time's zone, or null when it
+     * never does. With the zone, not on the bare clock time: in the hour the clock goes back, a clock
+     * time stands for two instants, and the first was already past the second time round -- so a task
+     * run every ten minutes was due again the moment it ended, for an hour.
+     */
+    static ZonedDateTime nextRun(String cronExpression, ZonedDateTime after) {
+        return CronExpression.parse(cronExpression).next(after);
+    }
+
     private Instant calculateNextRun(String cronExpression) {
-        CronExpression cron = CronExpression.parse(cronExpression);
-        LocalDateTime next = cron.next(LocalDateTime.now());
+        ZonedDateTime next = nextRun(cronExpression, ZonedDateTime.now());
         return next != null
-                ? next.atZone(ZoneId.systemDefault()).toInstant()
+                ? next.toInstant()
                 : Instant.now().plus(1, ChronoUnit.DAYS); // fallback
     }
 
@@ -880,8 +896,9 @@ public class ScheduledTaskService {
         return count != null ? count : 0;
     }
 
-    private String formatTime(Instant instant) {
-        return DateTimeFormatter.ofPattern("MMM d, HH:mm")
+    /** When a task runs, for the owner and the model: on the server's clock, and which clock that is. */
+    public static String formatTime(Instant instant) {
+        return DateTimeFormatter.ofPattern("MMM d, HH:mm zzz")
                 .withZone(ZoneId.systemDefault())
                 .format(instant);
     }

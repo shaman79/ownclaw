@@ -568,8 +568,8 @@ class AnthropicProvider implements LlmProvider {
                     // as one block it was re-sent in full, and then written to the cache as well.
                     stable = true;
                     ArrayNode blocks = m.putArray("content");
-                    // Before it, the chat the task came from, a block for each of its messages and
-                    // the hour mark on the last: on the chat's next turn they are the same bytes a
+                    // Before it, the facts older than the chat, one block, and the chat the task came
+                    // from, a block for each of its messages, with the hour mark on the last: on the chat's next turn they are the same bytes a
                     // block apart, and the request reads them back -- the API looks back twenty
                     // blocks from a mark for what an earlier request cached, and a turn adds two
                     // messages. An image pasted with a message is an image block before its text,

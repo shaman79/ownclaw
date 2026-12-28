@@ -13,6 +13,8 @@ ExecStart=/opt/ownclaw/jdk/bin/java -jar /opt/ownclaw/ownclaw.jar --server.port=
 ExecStop=/bin/kill -SIGTERM $MAINPID
 
 # Environment
+# The clock schedules are read on, and the one skills see. A TZ line in .env replaces it.
+Environment=TZ=Europe/Prague
 EnvironmentFile=-/opt/ownclaw/.env
 
 # What the service creates is its own: the database and its WAL, uploads, logs, skills and their

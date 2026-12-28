@@ -124,6 +124,73 @@ class ChatCacheTest {
         // Mutation: render the facts in the per-step block again -> they are in sent.get(3).
     }
 
+    /** The first message a chat's task was asked with, as Anthropic is sent it. */
+    static JsonNode sent(LoopRig rig) throws Exception {
+        var call = rig.cloud.calls("think").getLast();
+        return body(call.messages(), call.config().tools());
+    }
+
+    @Test
+    @DisplayName("the facts older than a chat are its first cached block, from its first turn on; one kept since goes with the task")
+    void olderFactsAreCachedWithTheChat(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        var rig = new LoopRig(tmp, List.of());
+        var memory = new com.ownclaw.agent.memory.SqliteAgentMemory(rig.jdbc);
+        memory.storeFact("u1", "nas", "The NAS is at 192.0.2.20.");
+        memory.storeFact("u1", "printer", "The printer is in the study.");
+        rig.jdbc.update("UPDATE agent_memory SET created_at = '2026-01-01 08:00:00'");
+        String chat = LocalModeTest.session(rig);
+        rig.cloud.think.add(LoopRig.respond("Hello."));
+        rig.turn(chat, "hi");
+        JsonNode first = sent(rig);
+        String facts = "## Preferences\nThe NAS is at 192.0.2.20.\nThe printer is in the study.\n";
+        assertEquals(facts, blocks(first).getFirst(), "oldest first, so a later one changes nothing before it");
+        assertEquals(List.of(0, 1), marked(first), "cached for the second turn, which has nothing else to read back");
+
+        memory.storeFact("u1", "lamp", "The lamp is a Hue.");
+        rig.jdbc.update("UPDATE agent_memory SET created_at = '2099-01-01 08:00:00' WHERE content LIKE '%lamp%'");
+        rig.cloud.think.add(LoopRig.respond("In the study."));
+        rig.turn(chat, "where is the printer?");
+        List<String> second = blocks(sent(rig));
+        assertEquals(facts, second.getFirst(), "the same bytes, though a fact was kept since");
+        assertTrue(second.get(1).startsWith("\n## Prior Context\n"), second.get(1));
+        assertTrue(second.get(3).startsWith("\n## Preferences kept since this chat began\nThe lamp is a Hue.\n\n## Task\n"
+                + "where is the printer?"), second.get(3));
+
+        var ctx = turn("stop it", List.of("USER: is it on?\n", "ASSISTANT: Yes.\n"), List.of());
+        ctx.setFactsBeforeChat("The NAS is at 192.0.2.20.");
+        String other = engine().buildMessages(ctx, "openai", FASTEST).get(1).content();
+        String read = String.join("", blocks(body(engine().buildMessages(ctx, "anthropic", FASTEST),
+                engine().toolsFor(ctx, FASTEST))));
+        String context = "\n\n---\n## Environment";
+        assertEquals(other.substring(0, other.lastIndexOf(context)), read.substring(0, read.lastIndexOf(context)),
+                "every provider's model reads the same text");
+    }
+
+    @Test
+    @DisplayName("a scheduled run is told where the facts are and given none; /bg is given them")
+    void aScheduledRunIsGivenNoFacts(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        var rig = new LoopRig(tmp, List.of());
+        new com.ownclaw.agent.memory.SqliteAgentMemory(rig.jdbc).storeFact("u1", "nas", "The NAS is at 192.0.2.20.");
+        rig.queue.start();
+        try {
+            rig.cloud.think.add(LoopRig.call("memory_manage", java.util.Map.of("action", "list")));
+            rig.cloud.think.add(LoopRig.respond("Here is the digest."));
+            assertTrue(rig.queue.submitScheduled("u1", "the morning digest").get().success());
+            String start = String.join("", blocks(body(rig.cloud.calls("think").getFirst().messages(), List.of())));
+            assertTrue(start.contains("The facts kept for the user, 1 of them, are not shown to a scheduled run. If this "
+                    + "task needs one, memory_manage action=list shows them.)\n\n## Task\nthe morning digest"), start);
+            assertFalse(start.contains("192.0.2.20"), start);
+            assertTrue(rig.cloud.calls("think").getLast().messages().getLast().content().contains("The NAS is at 192.0.2.20."),
+                    "and it can read them");
+
+            rig.cloud.think.add(LoopRig.respond("Done."));
+            rig.queue.submit("u1", "is the NAS up?", com.ownclaw.core.TaskQueue.BACKGROUND_PRIORITY).get();
+            assertTrue(blocks(sent(rig)).getFirst().contains("The NAS is at 192.0.2.20."));
+        } finally {
+            rig.queue.stop();
+        }
+    }
+
     @Test
     @DisplayName("what the model reads is the text the other providers are sent; they get no marker")
     void theModelReadsTheSameText() throws Exception {

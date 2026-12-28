@@ -141,8 +141,10 @@ public final class SpecialActionSchemas {
                                     "schedule_once | schedule_recurring | list | cancel | pause | resume"),
                             "description", ToolParam.optional("string",
                                     "The task to run, as a self-contained message: the run does not see this chat."),
-                            "time", ToolParam.optional("string", "When, in natural language."),
-                            "schedule", ToolParam.optional("string", "Recurrence, natural language or cron."),
+                            "time", ToolParam.optional("string",
+                                    "When, in natural language, in the time zone DateTime is in."),
+                            "schedule", ToolParam.optional("string",
+                                    "Recurrence, natural language or cron, in the time zone DateTime is in."),
                             "max_runs", ToolParam.optional("integer", "Stop after this many runs."),
                             "task_id", ToolParam.optional("integer", "Which task, for cancel/pause/resume."))),
 

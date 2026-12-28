@@ -274,6 +274,19 @@ public class ConversationService {
         return session.isEmpty() ? null : session.getFirst();
     }
 
+    /**
+     * When the chat a message of this user was saved in was opened, in milliseconds since 1970, or
+     * null when he has no such message.
+     */
+    public Long chatBegan(String userId, String messageId) {
+        List<Long> began = jdbc.queryForList("""
+            SELECT CAST(strftime('%s', s.created_at) AS INTEGER) * 1000
+            FROM conversations c JOIN chat_sessions s ON s.id = c.session_id
+            WHERE c.id = ? AND c.user_id = ?
+            """, Long.class, messageId, userId);
+        return began.isEmpty() ? null : began.getFirst();
+    }
+
     // ── Session Management ──
 
     /**

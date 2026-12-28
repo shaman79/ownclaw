@@ -240,6 +240,58 @@ class LocalModeTest {
         }
     }
 
+    /** What the pinned chat of scheduled results was told, oldest first. */
+    static List<String> told(LoopRig rig) {
+        return rig.jdbc.queryForList("SELECT c.content FROM conversations c JOIN chat_sessions s ON s.id = c.session_id "
+                + "WHERE s.kind = 'scheduled' ORDER BY c.rowid", String.class);
+    }
+
+    @Test
+    @DisplayName("an outage is told outside the task's chat once, whatever tasks run into it, and the next one again")
+    void anOutageIsToldOnce(@TempDir Path tmp) throws Exception {
+        var noCredit = new LlmException("anthropic", "HTTP 400: Your credit balance is too low", 400, null);
+        var local = localModel();
+        var rig = new LoopRig(tmp, List.of(), 600, local);
+        var pushed = new java.util.concurrent.CopyOnWriteArrayList<com.ownclaw.observability.ChatStatusEmitter.StatusMessage>();
+        rig.emitter.subscribe("u1", "telegram", pushed::add);
+        for (int i = 0; i < 2; i++) {
+            rig.cloud.think.add(c -> { throw noCredit; });
+            local.think.add(respond("done locally"));
+        }
+        rig.loop.executeFull("u1", "the morning digest", true);
+        rig.turn(session(rig), "check the network");
+
+        String message = "**The cloud model (anthropic) can't be used**\n\nReason: the account has no credit left.\n\n"
+                + "Until that is fixed, tasks run on the local model: slower, and best effort. Every new task tries "
+                + "the cloud model first, so there is nothing to switch back.";
+        assertEquals(List.of(message), told(rig));
+        var results = pushed.stream().filter(m -> m.type()
+                == com.ownclaw.observability.ChatStatusEmitter.StatusMessage.Type.RESULT).toList();
+        assertEquals(List.of(message), results.stream().map(m -> m.text()).toList(), "what Telegram is sent");
+        assertNull(results.getFirst().taskId(), "no result of the task still running");
+
+        rig.cloud.think.add(respond("back on the cloud"));
+        rig.turn(session(rig), "and now?");
+        assertEquals(1, told(rig).size());
+        rig.cloud.think.add(c -> { throw noCredit; });
+        local.think.add(respond("done locally"));
+        rig.turn(session(rig), "and tomorrow?");
+        assertEquals(List.of(message, message), told(rig));
+    }
+
+    @Test
+    @DisplayName("an outage with no local model to go on with is told too, and that no task can run")
+    void anOutageWithNoLocalModelIsTold(@TempDir Path tmp) throws Exception {
+        var rig = new LoopRig(tmp, List.of());
+        rig.cloud.think.add(c -> { throw new LlmException("anthropic", "HTTP 401: invalid x-api-key", 401, null); });
+
+        assertFalse(rig.loop.executeFull("u1", "the morning digest", true).success());
+
+        assertEquals(1, told(rig).size());
+        assertTrue(told(rig).getFirst().contains("Reason: it rejected the API key (HTTP 401).\n\nUntil that is fixed, "
+                + "tasks cannot run: the local model is not available either."), told(rig).getFirst());
+    }
+
     @Test
     @DisplayName("a request the cloud read and rejected is no reason to change models: the task ends saying why")
     void aRejectedRequestStaysAnEnding(@TempDir Path tmp) throws Exception {

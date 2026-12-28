@@ -44,7 +44,7 @@ class ScheduledPrivateAnswerTest {
         }
 
         @Override
-        public CompletableFuture<AgentResult> submit(String userId, String message, int priority) {
+        public CompletableFuture<AgentResult> submitScheduled(String userId, String message) {
             duringRun.run();
             return CompletableFuture.completedFuture(
                     AgentResult.completed(NOTE, new AgentTrajectory(), 1)

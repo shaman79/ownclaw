@@ -207,6 +207,7 @@ All settings are in `src/main/resources/application.yaml` and can be overridden 
 | `OWNCLAW_SANDBOX_ISOLATION` | `auto` | `auto`: jail skills once bubblewrap works; `required`: never run a skill without the jail; `off`: no jail (development, Windows) |
 | `OWNCLAW_SANDBOX_EXPOSE` | — | Host paths a jailed skill may still read, comma-separated |
 | `OWNCLAW_SERVER_PORT` | `8080` | HTTP server port |
+| `TZ` | the server's | Time zone schedules run in; the systemd unit in `deploy/` sets `Europe/Prague` |
 
 ### Links that open a message in the chat
 

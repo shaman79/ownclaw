@@ -157,7 +157,7 @@ public class SqliteAgentMemory implements AgentMemory {
         return jdbc.query(
                 "SELECT id, content, outcome, tags, created_at FROM agent_memory " +
                         "WHERE user_id = ? AND memory_type = 'fact' " +
-                        "ORDER BY created_at DESC",
+                        "ORDER BY created_at DESC, id DESC",
                 (rs, rowNum) -> new MemoryEntry(
                         rs.getString("id"),
                         rs.getString("content"),

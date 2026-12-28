@@ -86,3 +86,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/029-file-cloud-visible.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/030-schedules-in-local-time.sql
+      relativeToChangelogFile: false

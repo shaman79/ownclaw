@@ -58,6 +58,9 @@ public class AgentContext {
     /** Counts what a model call's attempt without a reply was billed for. See {@link #setBilledWithoutReply}. */
     private volatile java.util.function.Consumer<com.ownclaw.llm.LlmResponse.Usage> billedWithoutReply = usage -> { };
     private String conversationSummary;
+    /** The facts kept for the user before this task's chat began, all of them for a task from no chat. */
+    private String factsBeforeChat;
+    /** The facts kept since, or a line on why none are here. */
     private String userPreferences;
 
     /** Deterministic capability hint from CapabilityResolver (null if no gap detected). */
@@ -584,6 +587,9 @@ public class AgentContext {
         }
         return out;
     }
+
+    public String factsBeforeChat() { return factsBeforeChat; }
+    public void setFactsBeforeChat(String facts) { this.factsBeforeChat = facts; }
 
     public String userPreferences() { return userPreferences; }
     public void setUserPreferences(String prefs) { this.userPreferences = prefs; }
@@ -1581,7 +1587,7 @@ public class AgentContext {
             if (stretch == null || stretch.isEmpty()) return false;
             synchronized (AgentContext.this) {
                 for (Object given : new Object[] {originalMessage, conversationSummary,
-                        userPreferences}) {
+                        factsBeforeChat, userPreferences}) {
                     if (holds(given, stretch)) return true;
                 }
                 for (String given : fromEarlierTasks) {

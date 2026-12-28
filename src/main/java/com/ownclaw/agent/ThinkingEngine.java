@@ -9,7 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -833,9 +833,10 @@ public class ThinkingEngine {
 
         sb.append("## Environment\n");
         sb.append("- Platform: ").append(detectPlatform()).append("\n");
-        sb.append("- DateTime: ").append(LocalDateTime.now()
+        // With its zone: schedule_manage reads a time on this clock, and a bare one says nothing of whose.
+        sb.append("- DateTime: ").append(ZonedDateTime.now()
                 .truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
-                .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)).append("\n");
+                .format(DateTimeFormatter.ISO_ZONED_DATE_TIME)).append("\n");
 
         // Whether anyone is waiting for this answer.
         //
@@ -1133,6 +1134,8 @@ public class ThinkingEngine {
      */
     private String buildUserMessage(AgentContext context, Vision vision) {
         var sb = new StringBuilder();
+        String facts = factsBeforeChat(context);
+        if (!facts.isEmpty()) sb.append(facts).append('\n');
 
         // Conversation summary for context
         String chat = context.conversationShown();
@@ -1174,6 +1177,14 @@ public class ThinkingEngine {
         List<String> chat = context.conversationShownMessages();
         String shown = context.conversationShown();
         int chatImages = 0;
+        // The facts older than the chat, before it, a block of their own: on the chat's first turn too,
+        // where they are all there is to cache for the second.
+        String facts = factsBeforeChat(context);
+        if (!facts.isEmpty()) {
+            sb.append(LlmMessage.unmarked(facts))
+              .append(shown != null && !shown.isBlank() ? LlmMessage.HISTORY_BLOCK : LlmMessage.HISTORY_END)
+              .append('\n');
+        }
         // The chat's messages where the chat is shown at all: what buildUserMessage shows, no more.
         if (shown != null && !shown.isBlank() && !chat.isEmpty()) {
             sb.append("## Prior Context\n").append(AgentContext.CONVERSATION_HEADER);
@@ -1297,14 +1308,29 @@ public class ThinkingEngine {
 
     /**
      * The facts the owner asked to keep and the ones kept after his chat turns, each with where it
-     * came from (AgentLoop), before the task: in the task's own block, after the chat's end, so
-     * under the task's cache mark. They are read once, as the task starts, and are the same on
-     * every step of it: in the per-step block after every mark, they were paid in full on every
-     * step. Empty when there are none.
+     * came from (AgentLoop), that are older than the chat the task came from: before the chat, so
+     * they are the same bytes on its every turn and read from the cache with it. After the chat, in
+     * the task's block, all of them were written to the cache again on every turn, a fifth of what
+     * the cloud cost in December 2026. A fact replaced or deleted since writes the chat again, once.
+     * Empty when there are none.
+     */
+    private static String factsBeforeChat(AgentContext context) {
+        String facts = context.factsBeforeChat();
+        return facts == null || facts.isBlank() ? "" : "## Preferences\n" + facts + "\n";
+    }
+
+    /**
+     * The facts kept since the chat began, before the task: in the task's own block, after the
+     * chat's end, so under the task's cache mark. They are read once, as the task starts, and are
+     * the same on every step of it: in the per-step block after every mark, they were paid in full
+     * on every step. Before the chat, each new one would have the whole chat written again. Empty
+     * when there are none.
      */
     private static String preferences(AgentContext context) {
         String prefs = context.userPreferences();
-        return prefs == null || prefs.isBlank() ? "" : "## Preferences\n" + prefs + "\n\n";
+        return prefs == null || prefs.isBlank() ? ""
+                : (factsBeforeChat(context).isEmpty() ? "## Preferences\n" : "## Preferences kept since this chat began\n")
+                        + prefs + "\n\n";
     }
 
     /**

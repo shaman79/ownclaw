@@ -321,7 +321,8 @@ public record LlmMessage(Role role, String content, boolean authored, boolean ma
      * the provider builds its blocks from and the gateway decides by which images are sent: read
      * twice, the two could differ about which image a request carries.
      *
-     * @param chat each message of the chat, its pieces in order; empty when the message has no chat
+     * @param chat each message of the chat, its pieces in order, after the facts older than the chat,
+     *             which are cached with it; empty when the message has neither
      * @param task the task's pieces
      * @param rest what follows the boundary, as the model reads it
      */

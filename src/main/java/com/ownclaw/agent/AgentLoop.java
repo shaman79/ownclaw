@@ -73,6 +73,10 @@ public class AgentLoop {
             new com.fasterxml.jackson.databind.ObjectMapper();
 
     private final EventLogService eventLog;
+    /** What tells a user something outside the chat he has open. */
+    private final com.ownclaw.core.ResultDelivery delivery;
+    /** The users told that the cloud model cannot be used ({@link #tellOfOutage}); emptied when it next answers. */
+    private final Set<String> toldOfOutage = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** A task's rows in events, parsed as the owner's task page parses them: its record. */
     private final TaskTraceService taskTraces;
     private final ScheduledTaskService scheduledTaskService;
@@ -139,6 +143,7 @@ public class AgentLoop {
         this.capabilityResolver = capabilityResolver;
         this.usageTracker = usageTracker;
         this.eventLog = eventLog;
+        this.delivery = new com.ownclaw.core.ResultDelivery(conversationService, statusEmitter);
         this.taskTraces = new TaskTraceService(eventLog);
         this.scheduledTaskService = scheduledTaskService;
         this.localExecutor = localExecutor;
@@ -314,10 +319,21 @@ public class AgentLoop {
                                    ChatOptions chosen) {
         String taskId = UUID.randomUUID().toString().substring(0, 8);
         java.util.function.Supplier<AgentResult> task = () -> execute(taskId, userId, message, unattended,
-                currentMessageId, attachmentIds, channel, inbox, chosen, null);
+                currentMessageId, attachmentIds, channel, inbox, chosen, null, false);
         // Unattended work is waited on in no chat on screen: every status it emits, its ending
         // too, is marked so (ChatStatusEmitter#BACKGROUND), and a page shows it apart.
         return unattended ? statusEmitter.inBackground(taskId, task) : task.get();
+    }
+
+    /**
+     * A run of a schedule, as the task queue runs one: unattended, from no chat, and not given the
+     * facts kept for the user, only told where they are. Its message is written to stand alone, and
+     * with a day between two runs no cache holds them: they were most of what a short run cost.
+     */
+    public AgentResult executeScheduled(String userId, String message) {
+        String taskId = UUID.randomUUID().toString().substring(0, 8);
+        return statusEmitter.inBackground(taskId, () -> execute(taskId, userId, message, true,
+                null, List.of(), null, null, ChatOptions.NONE, null, true));
     }
 
     /**
@@ -330,14 +346,17 @@ public class AgentLoop {
     public AgentResult executeRepair(String userId, String goal, SkillSelfRepair.Job job) {
         ChatOptions chosen = job.localOnly() ? new ChatOptions("free", null) : ChatOptions.NONE;
         return statusEmitter.inBackground(job.taskId(), () -> execute(job.taskId(), userId, goal, true,
-                null, List.of(), null, null, chosen, job));
+                null, List.of(), null, null, chosen, job, false));
     }
 
-    /** {@link #executeFull}, once the task has its id; {@code repair} is the repair it is, or null. */
+    /**
+     * {@link #executeFull}, once the task has its id; {@code repair} is the repair it is, or null, and
+     * {@code scheduled} whether it is a run of a schedule ({@link #executeScheduled}).
+     */
     private AgentResult execute(String taskId, String userId, String message, boolean unattended,
                                 String currentMessageId, List<String> attachmentIds,
                                 TaskChat.Channel channel, com.ownclaw.core.Inbox inbox,
-                                ChatOptions chosen, SkillSelfRepair.Job repair) {
+                                ChatOptions chosen, SkillSelfRepair.Job repair, boolean scheduled) {
         AgentContext context = new AgentContext(userId, taskId, message);
         context.setUnattended(unattended);
         // Where it came from, for what follows its ending (SkillSelfRepair): the ops API's runs are
@@ -380,20 +399,30 @@ public class AgentLoop {
         }
 
         // Past episodes are not put into the prompt: the agent asks for them when it needs them
-        // (memory_manage action=recall). The facts the owner asked it to keep always go in -- or,
-        // when they cannot be read, that they could not: run without them and not told, a task
-        // acts as if the owner had asked for nothing.
+        // (memory_manage action=recall). The facts the owner asked it to keep always go in, but for a
+        // scheduled run, which is told how to read them (executeScheduled) -- or, when they cannot be
+        // read, that they could not: run without them and not told, a task acts as if the owner had
+        // asked for nothing.
         try {
-            List<AgentMemory.MemoryEntry> facts = memory.getFacts(userId);
-            if (!facts.isEmpty()) {
+            // Oldest first, so that a fact kept later changes nothing before it.
+            List<AgentMemory.MemoryEntry> facts = memory.getFacts(userId).reversed();
+            if (!facts.isEmpty() && scheduled) {
+                context.setUserPreferences("(The facts kept for the user, " + facts.size() + " of them, are not "
+                        + "shown to a scheduled run. If this task needs one, memory_manage action=list shows them.)");
+            } else if (!facts.isEmpty()) {
                 // Each with where it came from, when the local model found it in a chat turn: what
                 // the owner said, or what an answer he was given said (FactCapture).
                 Map<String, com.ownclaw.agent.memory.CapturedFacts.Source> from = sourcesOf(userId, facts);
-                String factContext = facts.stream()
-                        .map(f -> f.content() + FactCapture.label(from.get(
-                                com.ownclaw.agent.memory.CapturedFacts.keyOf(f))))
-                        .collect(Collectors.joining("\n"));
-                context.setUserPreferences(factContext);
+                // Those older than the chat go before it, where every turn of it finds them cached, and
+                // those kept since with the task (ThinkingEngine#factsBeforeChat).
+                Long chatBegan = currentMessageId == null ? null
+                        : conversationService.chatBegan(userId, currentMessageId);
+                Map<Boolean, String> told = facts.stream().collect(Collectors.partitioningBy(
+                        f -> chatBegan == null || f.timestamp() < chatBegan,
+                        Collectors.mapping(f -> f.content() + FactCapture.label(from.get(
+                                com.ownclaw.agent.memory.CapturedFacts.keyOf(f))), Collectors.joining("\n"))));
+                context.setFactsBeforeChat(told.get(true));
+                context.setUserPreferences(told.get(false));
             }
         } catch (Exception e) {
             log.warn("Could not read the facts of user {}: {}", userId, e.getMessage());
@@ -1225,7 +1254,7 @@ public class AgentLoop {
             }
             context.markProgress(); // LLM responded — task is alive
             context.fitted();
-            if (!local && thinkResult.reply() != null) context.cloudAnswered();
+            if (!local && thinkResult.reply() != null) cloudAnswered(context);
             AgentAction action = thinkResult.action();
             int billed = account(context, local, provider, thinkResult.reply());
             // One tool call runs per step. The others the reply made are not dropped unsaid: the
@@ -2799,7 +2828,10 @@ public class AgentLoop {
                 }
                 try {
                     long id = scheduledTaskService.scheduleRecurring(userId, description, cronExpr.get(), maxRuns);
-                    yield "Scheduled recurring task #" + id + " [" + cronExpr.get() + "]: " + description;
+                    String nextRun = String.valueOf(scheduledTaskService.getTask(userId, id).orElseThrow()
+                            .get("next_run_at"));
+                    yield "Scheduled recurring task #" + id + " [" + cronExpr.get() + "], next run "
+                            + ScheduledTaskService.formatTime(java.time.Instant.parse(nextRun)) + ": " + description;
                 } catch (Exception e) {
                     yield "ERROR: Failed to schedule recurring task: " + e.getMessage();
                 }
@@ -3908,7 +3940,7 @@ public class AgentLoop {
                 }
                 // A reply came back: the task is alive, whatever the reply holds.
                 context.markProgress();
-                if (!local) context.cloudAnswered();
+                if (!local) cloudAnswered(context);
                 if (reply != null) tokens += reply.totalTokens();
                 String text = reply == null || reply.content() == null ? "" : reply.content();
                 if (cut == null) {
@@ -4131,14 +4163,39 @@ public class AgentLoop {
                     context.taskId(), why.getMessage());
             return true;
         }
-        if (!llmRouter.canGoLocal()) return false;
-        account(context, false, cloud, why.reply());
         String because = TaskEnding.cloudUnreachable(why);
+        boolean local = llmRouter.canGoLocal();
+        tellOfOutage(context, cloud, because, local);
+        if (!local) return false;
+        account(context, false, cloud, why.reply());
         log.warn("Task {}: the cloud model cannot be reached ({}: {}); the rest of the task runs on "
                 + "the local model", context.taskId(), because, why.getMessage());
         context.goLocal(because);
         context.chat().onLocalModel(cloud.name(), because);
         return true;
+    }
+
+    /**
+     * Tells the task's user, on Telegram and in the pinned chat of scheduled results, that the cloud
+     * model cannot be used: once, until it has answered again. The task's own chat says so too
+     * ({@link TaskChat#onLocalModel}), but only to whoever has it open, and unattended work has none.
+     */
+    private void tellOfOutage(AgentContext context, LlmProvider cloud, String because, boolean local) {
+        if (!toldOfOutage.add(context.userId())) return;
+        String userId = context.userId();
+        delivery.deliver(userId, () -> conversationService.scheduledSession(userId),
+                "The cloud model (" + cloud.name() + ") can't be used",
+                "Reason: " + because + ".\n\n" + (local
+                        ? "Until that is fixed, tasks run on the local model: slower, and best effort. "
+                        : "Until that is fixed, tasks cannot run: the local model is not available either. ")
+                        + "Every new task tries the cloud model first, so there is nothing to switch back.",
+                null, null);
+    }
+
+    /** The cloud model replied: an outage, if there was one, is over. */
+    private void cloudAnswered(AgentContext context) {
+        context.cloudAnswered();
+        toldOfOutage.clear();
     }
 
     /**
