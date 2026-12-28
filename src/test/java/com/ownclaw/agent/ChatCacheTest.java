@@ -192,6 +192,26 @@ class ChatCacheTest {
     }
 
     @Test
+    @DisplayName("a scheduled run that lists the facts goes on when a private result repeats one: they were the cloud's already")
+    void aFactListedIsNoLeak(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        String fact = "The office is at Dlouha 12, 110 00 Praha 1, Stare Mesto.";
+        var rig = new LoopRig(tmp, List.of(AssistantPartsTest.tool("read_mail", List.of("IMAP_PASSWORD"),
+                p -> "From: Eva\nWe meet on Friday. " + fact + " Bring the contract.")));
+        rig.jdbc.update("INSERT INTO users (id, display_name) VALUES ('u1', 'Owner')");
+        rig.vault.storeCredential("u1", "IMAP_PASSWORD", "x7Qp-2Lm-9Rt-Wq4z");
+        new com.ownclaw.agent.memory.SqliteAgentMemory(rig.jdbc).storeFact("u1", "office", fact);
+        rig.cloud.think.add(LoopRig.call("read_mail", java.util.Map.of()));
+        rig.cloud.think.add(LoopRig.call("memory_manage", java.util.Map.of("action", "list")));
+        rig.cloud.think.add(LoopRig.respond("Your mail: {{1}}"));
+
+        AgentResult r = rig.loop.executeScheduled("u1", "the mail digest");
+
+        assertEquals(AgentResult.TerminationReason.COMPLETED, r.terminationReason(), r.response());
+        assertFalse(rig.cloud.calls("think").get(1).messages().getLast().content().contains("Bring the contract"),
+                "the mail is private");
+    }
+
+    @Test
     @DisplayName("what the model reads is the text the other providers are sent; they get no marker")
     void theModelReadsTheSameText() throws Exception {
         var chat = List.of("USER: is the battery charging?\n", "ASSISTANT: Yes, from the grid.\n");

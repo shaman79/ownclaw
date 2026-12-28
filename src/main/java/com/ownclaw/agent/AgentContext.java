@@ -1515,7 +1515,8 @@ public class AgentContext {
      * Text an earlier task gave the cloud, which this task is handing it again: the past tasks
      * memory_manage recall returns -- a task's message and its response, the cloud's copy and
      * never the owner's private one -- and a skill's recorded PUBLIC failures, in the request for
-     * its repair. A source of {@link Excuses} like the message: a past answer or a past
+     * its repair; and the facts memory_manage list returns, which every chat is given. A source of
+     * {@link Excuses} like the message: a past answer or a past
      * public traceback that shares a run with a private result of this task was the cloud's to
      * read before this task began. "Traceback (most recent call last" is a window of every Python
      * traceback, so once a skill whose result is private had failed with one, recalling a task

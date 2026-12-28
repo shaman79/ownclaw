@@ -2583,6 +2583,7 @@ public class AgentLoop {
                     String factKey = (fact.tags() != null && !fact.tags().isEmpty()) ? fact.tags().getFirst() : "?";
                     sb.append("- [" + factKey + "] " + fact.content() + "\n");
                 }
+                context.givenEarlier(sb.toString()); // as a task that is given them all does
                 yield sb.toString();
             }
             case "store" -> {
