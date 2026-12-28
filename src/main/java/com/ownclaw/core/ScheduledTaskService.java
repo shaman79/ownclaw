@@ -101,11 +101,15 @@ public class ScheduledTaskService {
         // A next run is stored as an instant, worked out from the cron expression in the server's
         // time zone. Worked out again here, so one from before the zone or the expression changed is
         // not kept. One already due stays: it was missed while the server was down, and runs now.
+        // In whole seconds, as the next runs are stored: as text, 05:00:00Z comes after 05:00:00.3Z.
+        ZonedDateTime now = ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         for (var task : jdbc.queryForList("SELECT id, cron_expression FROM scheduled_tasks "
                 + "WHERE task_type = 'recurring' AND status IN ('active', 'paused') AND next_run_at > ?",
-                Instant.now().toString())) {
+                now.toInstant().toString())) {
+            ZonedDateTime next = nextRun(String.valueOf(task.get("cron_expression")), now);
+            if (next == null) continue; // it never fires
             jdbc.update("UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?",
-                    calculateNextRun(String.valueOf(task.get("cron_expression"))).toString(), task.get("id"));
+                    next.toInstant().toString(), task.get("id"));
         }
 
         int active = countActiveAll();
@@ -867,12 +871,17 @@ public class ScheduledTaskService {
 
     /**
      * When {@code cronExpression} next fires after {@code after}, in that time's zone, or null when it
-     * never does. With the zone, not on the bare clock time: in the hour the clock goes back, a clock
-     * time stands for two instants, and the first was already past the second time round -- so a task
-     * run every ten minutes was due again the moment it ended, for an hour.
+     * never does. What runs every hour, or every few, goes by the time that passes, so the hour the
+     * clock repeats has its runs twice. What names its hours runs once at each: a 02:30 the clock goes
+     * back over is not run again, and one it skips is run at 03:30.
      */
     static ZonedDateTime nextRun(String cronExpression, ZonedDateTime after) {
-        return CronExpression.parse(cronExpression).next(after);
+        CronExpression cron = CronExpression.parse(cronExpression);
+        if (cron.toString().split(" ")[2].startsWith("*")) return cron.next(after);
+        // From an hour back: at 03:10 on the day of the skipped hour, the 02:30 is still to come.
+        LocalDateTime clock = cron.next(after.toLocalDateTime().minusHours(1));
+        while (clock != null && !clock.atZone(after.getZone()).isAfter(after)) clock = cron.next(clock);
+        return clock == null ? null : clock.atZone(after.getZone());
     }
 
     private Instant calculateNextRun(String cronExpression) {

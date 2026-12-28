@@ -35,6 +35,22 @@ class ScheduleClockTest {
     }
 
     @Test
+    @DisplayName("a daily task at 02:30 runs once on the day the clock skips 02:30 and once on the day it repeats it")
+    void theHourSkippedAndTheHourRepeated() {
+        ZonedDateTime skipped = ZonedDateTime.of(2027, 3, 27, 2, 30, 0, 0, PRAGUE);
+        ZonedDateTime on28March = ScheduledTaskService.nextRun("0 30 2 * * *", skipped);
+        assertEquals("2027-03-28T03:30+02:00[Europe/Prague]", on28March.toString());
+        assertEquals("2027-03-28T03:30+02:00[Europe/Prague]", ScheduledTaskService.nextRun("0 30 2 * * *",
+                on28March.minusMinutes(20)).toString(), "worked out again at a start in between");
+        assertEquals("2027-03-29T02:30+02:00[Europe/Prague]",
+                ScheduledTaskService.nextRun("0 30 2 * * *", on28March).toString());
+
+        ZonedDateTime on31October = ZonedDateTime.of(2027, 10, 31, 2, 30, 0, 0, PRAGUE);
+        assertEquals("2027-11-01T02:30+01:00[Europe/Prague]",
+                ScheduledTaskService.nextRun("0 30 2 * * *", on31October.plusMinutes(1)).toString());
+    }
+
+    @Test
     @DisplayName("in the hour the clock goes back, the next run is still ahead, not an hour ago")
     void theHourTwice() {
         ZonedDateTime now = ZonedDateTime.of(2027, 10, 31, 1, 55, 0, 0, PRAGUE);

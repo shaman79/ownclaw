@@ -75,8 +75,10 @@ public class AgentLoop {
     private final EventLogService eventLog;
     /** What tells a user something outside the chat he has open. */
     private final com.ownclaw.core.ResultDelivery delivery;
-    /** The users told that the cloud model cannot be used ({@link #tellOfOutage}); emptied when it next answers. */
-    private final Set<String> toldOfOutage = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** When each user was last told that the cloud model cannot be used ({@link #tellOfOutage}). */
+    final Map<String, Long> toldOfOutage = new HashMap<>();
+    /** When the cloud model last answered; 0 before it has. */
+    private volatile long cloudAnsweredAt;
     /** A task's rows in events, parsed as the owner's task page parses them: its record. */
     private final TaskTraceService taskTraces;
     private final ScheduledTaskService scheduledTaskService;
@@ -4177,15 +4179,22 @@ public class AgentLoop {
 
     /**
      * Tells the task's user, on Telegram and in the pinned chat of scheduled results, that the cloud
-     * model cannot be used: once, until it has answered again. The task's own chat says so too
-     * ({@link TaskChat#onLocalModel}), but only to whoever has it open, and unattended work has none.
+     * model cannot be used: once until it has answered again, and no more than once an hour, because
+     * the answer to a call made before the outage, or a connection that comes and goes, ends none. A
+     * restart forgets who was told. The task's own chat says so too ({@link TaskChat#onLocalModel}),
+     * but only to whoever has it open, and unattended work has none.
      */
     private void tellOfOutage(AgentContext context, LlmProvider cloud, String because, boolean local) {
         // OwnClaw stopping interrupts the calls under way, which look like lost connections.
         SkillSelfRepair repairs = selfRepair;
         if (repairs != null && repairs.isClosing()) return;
-        if (!toldOfOutage.add(context.userId())) return;
         String userId = context.userId();
+        synchronized (toldOfOutage) {
+            long now = System.currentTimeMillis();
+            Long told = toldOfOutage.get(userId);
+            if (told != null && (cloudAnsweredAt < told || now - told < 3_600_000)) return;
+            toldOfOutage.put(userId, now);
+        }
         delivery.deliver(userId, () -> conversationService.scheduledSession(userId),
                 "The cloud model (" + cloud.name() + ") can't be used",
                 "Reason: " + because + ".\n\n" + (local
@@ -4195,10 +4204,10 @@ public class AgentLoop {
                 null, null);
     }
 
-    /** The cloud model replied: an outage, if there was one, is over. */
+    /** The cloud model replied. */
     private void cloudAnswered(AgentContext context) {
         context.cloudAnswered();
-        toldOfOutage.clear();
+        cloudAnsweredAt = System.currentTimeMillis();
     }
 
     /**

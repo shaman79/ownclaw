@@ -247,7 +247,7 @@ class LocalModeTest {
     }
 
     @Test
-    @DisplayName("an outage is told outside the task's chat once, whatever tasks run into it, and the next one again")
+    @DisplayName("an outage is told outside the task's chat once, whatever tasks run into it, and the next one again, an hour on")
     void anOutageIsToldOnce(@TempDir Path tmp) throws Exception {
         var noCredit = new LlmException("anthropic", "HTTP 400: Your credit balance is too low", 400, null);
         var local = localModel();
@@ -273,6 +273,12 @@ class LocalModeTest {
         rig.cloud.think.add(respond("back on the cloud"));
         rig.turn(session(rig), "and now?");
         assertEquals(1, told(rig).size());
+        rig.cloud.think.add(c -> { throw noCredit; });
+        local.think.add(respond("done locally"));
+        rig.turn(session(rig), "and a minute later?");
+        assertEquals(1, told(rig).size(), "a connection that comes and goes is told once an hour");
+
+        rig.loop.toldOfOutage.replaceAll((user, at) -> at - 3_600_000);
         rig.cloud.think.add(c -> { throw noCredit; });
         local.think.add(respond("done locally"));
         rig.turn(session(rig), "and tomorrow?");
