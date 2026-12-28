@@ -74,7 +74,8 @@ public final class LoginBrake {
     /**
      * The address a login comes from: the visitor's as Cloudflare names it, which replaces whatever a
      * visitor sends under that name, or the connection's own when the request names none. Whoever
-     * reaches this port or its proxy past Cloudflare can name any address: that is the local network.
+     * reaches this port or its proxy past Cloudflare can name any address: the local network, and the
+     * skills on this machine.
      * An IPv6 address counts as its network's (the first 56 bits), which one household can have whole.
      */
     public static String addressOf(HttpServletRequest request) {
