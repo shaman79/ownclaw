@@ -83,8 +83,8 @@ class LoginBrakeTest {
     void whoseAddress() {
         assertEquals("203.0.113.7", LoginBrake.addressOf(from("203.0.113.7")));
         assertEquals("192.0.2.1", LoginBrake.addressOf(from(null)));
-        assertEquals(LoginBrake.addressOf(from("2001:db8:1:2:aaaa::1")), LoginBrake.addressOf(from("2001:db8:1:2:bbbb::9")));
-        assertNotEquals(LoginBrake.addressOf(from("2001:db8:1:2::1")), LoginBrake.addressOf(from("2001:db8:1:3::1")));
+        assertEquals(LoginBrake.addressOf(from("2001:db8:1:2:aaaa::1")), LoginBrake.addressOf(from("2001:db8:1:ff:bbbb::9")));
+        assertNotEquals(LoginBrake.addressOf(from("2001:db8:1:2::1")), LoginBrake.addressOf(from("2001:db8:1:102::1")));
         assertEquals("g::x", LoginBrake.addressOf(from("g::x")));
     }
 }

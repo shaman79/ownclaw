@@ -14,8 +14,9 @@ import java.util.Map;
 /**
  * Slows down guessing a password: after {@link #FREE} failed logins in a row an address waits before
  * its next attempt, ten seconds at first and twice as long after each further failure, up to fifteen
- * minutes. A login that succeeds clears it. Each address waits for its own failures only, so nobody
- * can keep the owner out by failing from somewhere else.
+ * minutes. A login that succeeds clears it, whoever's account it was: another user of this OwnClaw
+ * can clear his own. Each address waits for its own failures only, so nobody can keep the owner out
+ * by failing from somewhere else.
  */
 public final class LoginBrake {
 
@@ -23,14 +24,16 @@ public final class LoginBrake {
     static final int FREE = 5;
     private static final Duration FIRST_WAIT = Duration.ofSeconds(10);
     private static final Duration LONGEST_WAIT = Duration.ofMinutes(15);
-    /** How long after its last wait an address's failures still count. */
+    /** How long after its last wait an address's failures still count, to the hour. */
     private static final Duration REMEMBERED = Duration.ofDays(1);
+    private static final Duration BETWEEN_SWEEPS = Duration.ofHours(1);
 
     /** An address's attempts since its last success, and when it may make the next. */
     private record Attempts(int count, Instant next) {}
 
     private final Map<String, Attempts> byAddress = new HashMap<>();
     private final Clock clock;
+    private Instant nextSweep = Instant.MIN;
 
     public LoginBrake(Clock clock) {
         this.clock = clock;
@@ -45,7 +48,11 @@ public final class LoginBrake {
      */
     public synchronized Duration attempt(String address) {
         Instant now = clock.instant();
-        byAddress.values().removeIf(a -> a.next().plus(REMEMBERED).isBefore(now));
+        // Not at every attempt: with many addresses remembered, everybody's login would wait for it.
+        if (!now.isBefore(nextSweep)) {
+            byAddress.values().removeIf(a -> a.next().plus(REMEMBERED).isBefore(now));
+            nextSweep = now.plus(BETWEEN_SWEEPS);
+        }
         Attempts before = byAddress.get(address);
         if (before != null && now.isBefore(before.next())) return Duration.between(now, before.next());
         int count = before == null ? 1 : before.count() + 1;
@@ -66,9 +73,9 @@ public final class LoginBrake {
 
     /**
      * The address a login comes from: the visitor's as Cloudflare names it, which replaces whatever a
-     * visitor sends under that name, or the connection's own when the request did not come through
-     * Cloudflare. An IPv6 address counts as its network's (the first 64 bits), all of which one
-     * machine has.
+     * visitor sends under that name, or the connection's own when the request names none. Whoever
+     * reaches this port or its proxy past Cloudflare can name any address: that is the local network.
+     * An IPv6 address counts as its network's (the first 56 bits), which one household can have whole.
      */
     public static String addressOf(HttpServletRequest request) {
         String visitor = request.getHeader("CF-Connecting-IP");
@@ -78,8 +85,8 @@ public final class LoginBrake {
         try {
             byte[] bytes = InetAddress.getByName(address).getAddress();
             if (bytes.length != 16) return address;
-            Arrays.fill(bytes, 8, 16, (byte) 0);
-            return InetAddress.getByAddress(bytes).getHostAddress() + "/64";
+            Arrays.fill(bytes, 7, 16, (byte) 0);
+            return InetAddress.getByAddress(bytes).getHostAddress() + "/56";
         } catch (UnknownHostException notAnAddress) {
             return address;
         }
