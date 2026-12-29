@@ -288,7 +288,9 @@ public class TelegramBotService {
         String text = message.path("text").asText("");
         String firstName = message.path("from").path("first_name").asText("User");
 
-        if (text.isBlank()) return;
+        // Neither text nor a file: a service message -- a pinned message, a changed photo of the chat.
+        boolean file = FILES.stream().anyMatch(message::has);
+        if (text.isBlank() && !file) return;
 
         // Only Telegram IDs the owner has linked (/user telegram) may use the bot. Accounts
         // are never created for whoever happens to message it: every account can run code.
@@ -307,6 +309,15 @@ public class TelegramBotService {
         if (chatId == telegramUserId) rememberChat(userId, chatId);
 
         subscribe(userId);
+
+        if (text.isBlank()) {
+            // An album is a message for each of its files, the caption on one: one answer, to the first.
+            String album = message.path("media_group_id").asText("");
+            if (!album.isEmpty() && album.equals(lastAlbum)) return;
+            lastAlbum = album;
+            sendMessage(chatId, message.path("caption").asText("").isBlank() ? TEXT_ONLY : TEXT_ONLY + CAPTION_NOT_READ);
+            return;
+        }
 
         // Forwarded, the words are somebody else's. The line that says so goes in front of them here,
         // before anything reads the text: with it, the text is no command.
@@ -425,6 +436,15 @@ public class TelegramBotService {
         String fate = taskQueue.send(sent, queued != null).line();
         if (fate != null) sendMessage(chatId, fate);
     }
+
+    /** The fields of a message that carry a file, which the bot does not read. */
+    private static final List<String> FILES =
+            List.of("photo", "document", "voice", "audio", "video", "video_note", "sticker");
+    /** What a file sent without text is answered: it used to be met with silence, as if OwnClaw were down. */
+    static final String TEXT_ONLY = "I read only text here. Send files in the web chat.";
+    static final String CAPTION_NOT_READ = " The caption was not read either.";
+    /** The album answered last. */
+    private String lastAlbum = "";
 
     /**
      * What stands in front of a reply: the message it replies to, each of its lines quoted, as its row

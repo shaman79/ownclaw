@@ -722,6 +722,24 @@ class TelegramDeliveryTest {
         assertEquals(3, queue.texts.size(), "a command stays one, whatever it replies to");
     }
 
+    @Test
+    @DisplayName("a file is answered: only text is read here, nor was its caption; a service message is not")
+    void aFileIsAnswered(@TempDir Path tmp) throws Exception {
+        start(tmp, "unused");
+        receive(null, message -> message.putArray("photo").addObject().put("file_id", "p1"));
+        receive(null, message -> message.put("caption", "What is on this bill?").putObject("document").put("file_id", "d1"));
+        for (int i = 0; i < 3; i++) {
+            receive(null, message -> message.put("media_group_id", "g1").putObject("video").put("file_id", "v1"));
+        }
+        receive(null, message -> message.putArray("new_chat_photo").addObject().put("file_id", "p2"));
+        FakeTelegram.drain(bot);
+
+        assertEquals(List.of(TelegramBotService.TEXT_ONLY,
+                TelegramBotService.TEXT_ONLY + TelegramBotService.CAPTION_NOT_READ, TelegramBotService.TEXT_ONLY),
+                sentTexts(), "an album is answered once");
+        assertEquals(List.of(), queue.texts);
+    }
+
     /** Wait until the bot is in this state. */
     private void until(TelegramBotService.State state) throws Exception {
         long end = System.nanoTime() + 10_000_000_000L;
