@@ -490,6 +490,22 @@ The `.env` file has `chmod 600`; on a hardened host (`--harden`) it is `root:own
 systemd reads it as root to start the service, and the service user can read it but not change
 it. With the skill jail on, skills cannot see it.
 
+### Servers that skills log in to
+
+A skill that works on another server logs in there as root, and its jail ends at the network.
+`deploy/ownclaw-run` keeps such work out of that server's `/root`: as the forced command of
+OwnClaw's own SSH key it runs each command with `/root` read-only -- except the settings folders of
+programs, such as `.config` -- and starts it in `/var/lib/ownclaw-work`. On that server, as root:
+
+```bash
+install -m 755 ownclaw-run /usr/local/sbin/ownclaw-run
+# one line in /root/.ssh/authorized_keys:
+restrict,command="/usr/local/sbin/ownclaw-run" ssh-ed25519 AAAA... ownclaw
+```
+
+The private key goes into the vault (`/cred set`), and only the skills that log in there are granted
+it. A key of its own can be taken away from OwnClaw alone, which a shared root password cannot.
+
 ---
 
 ## CI/CD

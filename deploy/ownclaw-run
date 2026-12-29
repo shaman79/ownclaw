@@ -1,0 +1,41 @@
+#!/bin/bash
+# ownclaw-run: what OwnClaw's SSH key runs on a server it works on, instead of a plain root login.
+#
+# A skill's script logs in as root to do its work, and the jail of the skill ends at the network:
+# on this server nothing kept the script out of root's home, where the login started, so backups,
+# notes and scripts of finished tasks piled up between the administrator's own files. With this
+# file as the key's forced command, the command a skill asks for runs with /root read-only and
+# starts in a folder of its own, /var/lib/ownclaw-work (closed to other users, as /root is).
+#
+# Still writable: the dot folders in /root that are there (.config, .cache, ...), because programs
+# keep their settings and tokens in them -- but not .ssh, which decides who may log in. Everything
+# outside /root is as it was. It keeps work out of a place; it does not hold back a root login
+# that means to undo it.
+#
+# A mount the command makes is seen by the command alone; `systemd-mount` makes one that stays.
+#
+# Install as root, then add the key to /root/.ssh/authorized_keys on one line:
+#   install -m 755 ownclaw-run /usr/local/sbin/ownclaw-run
+#   restrict,command="/usr/local/sbin/ownclaw-run" ssh-ed25519 AAAA... ownclaw
+set -eu
+shopt -s nullglob
+WORK=/var/lib/ownclaw-work
+
+if [ "${1:-}" != --guarded ]; then
+    if [ -z "${SSH_ORIGINAL_COMMAND:-}" ]; then
+        echo "ownclaw-run: this key runs a command; it opens no shell." >&2
+        exit 2
+    fi
+    install -d -m 700 "$WORK"
+    # Mounts made here stay here; one the server makes later is seen here too.
+    exec unshare --mount --propagation slave "$0" --guarded
+fi
+
+# A step that fails ends it here (set -e): then the command does not run at all.
+mount --bind /root /root
+for dir in /root/.[!.]*/; do
+    [ "$dir" = /root/.ssh/ ] || mount --bind "$dir" "$dir"
+done
+mount -o remount,bind,ro /root
+cd "$WORK"
+exec bash -c "$SSH_ORIGINAL_COMMAND"
