@@ -1,5 +1,8 @@
 package com.ownclaw.auth;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ownclaw.config.OwnClawConfig;
 import com.ownclaw.config.SetupWizardService;
@@ -16,14 +19,18 @@ import com.ownclaw.users.UserRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -163,6 +170,52 @@ class LoginBrakeTest {
                 .getBytes(StandardCharsets.UTF_8);
         assertTrue(auth.validateToken(Jwts.builder().subject(userId).signWith(Keys.hmacShaKeyFor(key)).compact()).isEmpty());
     }
+
+    @Test
+    @DisplayName("what a stranger types to register and asks of the ops API adds no line to the log")
+    void strangersWriteNoLines(@TempDir Path tmp) throws Exception {
+        var jdbc = MigratedDatabase.at(tmp.resolve("t.db"));
+        var auth = new AuthService(jdbc, new UserRepository(jdbc), new OwnClawConfig());
+        auth.init();
+        auth.register("owner", "first-one", null);
+        String typed = "x\nsecond line";
+        var ops = (HttpServletRequest) Proxy.newProxyInstance(LoginBrakeTest.class.getClassLoader(),
+                new Class<?>[]{HttpServletRequest.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getServletPath" -> "/api/ops/" + typed;                 // as the container decodes it
+                    case "getRequestURI" -> "/api/ops/x%0asecond%20line";
+                    case "getMethod" -> "GET";
+                    case "getRemoteAddr" -> "192.0.2.1";
+                    case "getHeader" -> "X-Ops-Token".equals(args[0]) ? opsToken : null;
+                    default -> null;
+                });
+        var config = new OwnClawConfig();
+        config.getOps().setToken("t".repeat(OpsAuthFilter.MIN_TOKEN_LENGTH));
+        var response = (HttpServletResponse) Proxy.newProxyInstance(LoginBrakeTest.class.getClassLoader(),
+                new Class<?>[]{HttpServletResponse.class}, (proxy, method, args) ->
+                        method.getName().equals("getWriter") ? new PrintWriter(new StringWriter()) : null);
+
+        var log = new ListAppender<ILoggingEvent>();
+        log.start();
+        var root = (Logger) LoggerFactory.getLogger("com.ownclaw");
+        root.addAppender(log);
+        try {
+            assertThrows(AuthService.RegistrationClosedException.class, () -> auth.register(typed, "password", null));
+            var filter = new OpsAuthFilter(config);
+            filter.doFilter(ops, response, (q, s) -> { });
+            opsToken = config.getOps().getToken();
+            filter.doFilter(ops, response, (q, s) -> { });
+        } finally {
+            root.detachAppender(log);
+        }
+        var lines = log.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        assertTrue(lines.stream().noneMatch(line -> line.contains("\n")), lines.toString());
+        assertEquals(2, lines.stream().filter(line -> line.contains("GET /api/ops/x%0asecond%20line")).count(),
+                "refused and served alike: " + lines);
+        assertTrue(lines.stream().anyMatch(line -> line.startsWith("Rejected account creation")), lines.toString());
+    }
+
+    /** What the ops request presents. */
+    private String opsToken;
 
     @Test
     @DisplayName("each further failure doubles the wait, up to fifteen minutes; a day after the last the address starts anew")

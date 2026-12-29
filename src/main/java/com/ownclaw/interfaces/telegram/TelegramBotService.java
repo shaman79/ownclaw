@@ -286,7 +286,6 @@ public class TelegramBotService {
         long chatId = message.path("chat").path("id").asLong();
         long telegramUserId = message.path("from").path("id").asLong();
         String text = message.path("text").asText("");
-        String firstName = message.path("from").path("first_name").asText("User");
 
         // Neither text nor a file: a service message -- a pinned message, a changed photo of the chat.
         boolean file = FILES.stream().anyMatch(message::has);
@@ -296,7 +295,7 @@ public class TelegramBotService {
         // are never created for whoever happens to message it: every account can run code.
         var linkedUser = userRepo.findByTelegramId(telegramUserId);
         if (linkedUser.isEmpty()) {
-            log.warn("Ignoring Telegram message from unlinked id={} ({})", telegramUserId, firstName);
+            log.warn("Ignoring Telegram message from unlinked id={}", telegramUserId);
             sendMessage(chatId, "This bot is private. To get access, ask the owner to link your Telegram ID: "
                     + telegramUserId);
             return;

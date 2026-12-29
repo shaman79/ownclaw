@@ -90,8 +90,9 @@ public class AuthService {
      */
     public synchronized String register(String username, String password, String requesterId) {
         if (hasRegisteredUsers() && !isOwner(requesterId)) {
-            log.warn("Rejected account creation for '{}' (requester={}): registration is closed",
-                    username, requesterId != null ? requesterId : "anonymous");
+            // Without the name asked for: anybody can ask, for any text.
+            log.warn("Rejected account creation (requester={}): registration is closed",
+                    requesterId != null ? requesterId : "anonymous");
             throw new RegistrationClosedException();
         }
 
