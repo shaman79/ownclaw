@@ -1113,15 +1113,17 @@ public class CommandHandler {
     }
 
     private String handleScheduleRecurring(String userId, String args) {
-        // Parse: "every <schedule> : <task>" or "cron <expr> : <task>"
-        int colonIdx = args.indexOf(':');
-        if (colonIdx < 0) {
+        // Parse: "every <schedule> : <task>" or "cron <expr> : <task>". The colon between two digits
+        // is a time's: split there, "every monday at 9:30 : report" ran at 9:00 with the task
+        // "30 : report".
+        Matcher separator = Pattern.compile("(?<!\\d):|:(?!\\d)").matcher(args);
+        if (!separator.find()) {
             return "Use `:` to separate the schedule from the task.\n"
                     + "Example: `/schedule every day at 3am : backup my notes`";
         }
 
-        String schedulePart = args.substring(0, colonIdx).strip();
-        String taskDesc = args.substring(colonIdx + 1).strip();
+        String schedulePart = args.substring(0, separator.start()).strip();
+        String taskDesc = args.substring(separator.end()).strip();
 
         if (taskDesc.isBlank()) {
             return "Task description is required after the `:`";
@@ -1142,7 +1144,9 @@ public class CommandHandler {
 
         try {
             long id = scheduledTaskService.scheduleRecurring(userId, taskDesc, cronExpr, null);
-            return "✅ Recurring task **#" + id + "** created [" + cronExpr + "]: " + taskDesc;
+            String nextRun = String.valueOf(scheduledTaskService.getTask(userId, id).orElseThrow().get("next_run_at"));
+            return "✅ Recurring task **#" + id + "** created [" + cronExpr + "], next run **"
+                    + ScheduledTaskService.formatTime(Instant.parse(nextRun)) + "**: " + taskDesc;
         } catch (IllegalArgumentException e) {
             return "❌ Invalid cron expression: " + e.getMessage();
         } catch (IllegalStateException e) {
