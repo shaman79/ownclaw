@@ -71,7 +71,8 @@ class TabChatPageTest {
         String list = function("renderSessionList");
         assertTrue(list.contains("var isActive = (currentView === 'chat' && s.id === displayedSessionId);"), list);
         assertTrue(list.contains("+ (workingChats[s.id] ? ' working' : '')"), list);
-        assertTrue(list.contains("if (currentView === 'tasks' || s.id !== displayedSessionId) {"), list);
+        assertTrue(list.contains("if (currentView !== 'chat' || s.id !== displayedSessionId) { switchToSession(s.id); }"),
+                "the same chat from Settings, Skills or Tasks brings the chat view back, its message box with it: " + list);
         assertTrue(function("deleteSession").contains("var wasActive = (currentView === 'chat' && sessionId === displayedSessionId);"));
         assertTrue(page.contains("renderSessionList(data.sessions || []); setWorkingChats(data.workingChats);"),
                 "session_info says which chats work");
@@ -85,9 +86,10 @@ class TabChatPageTest {
         String show = function("showStatus");
         int background = show.indexOf("showBackgroundStatus(data, content); return; }");
         int routed = show.indexOf("if (data.sessionId && data.sessionId !== displayedSessionId) return;");
+        int otherView = show.indexOf("if (currentView !== 'chat') return;");
         int working = show.indexOf("setThinking(true)");
-        assertTrue(background >= 0 && routed > background && working > routed,
-                "unattended work as before; another chat's status touches nothing here: " + show);
+        assertTrue(background >= 0 && routed > background && otherView > routed && working > otherView,
+                "unattended work as before; another chat's status touches nothing here, nor any over another view: " + show);
         assertTrue(show.contains("if (data.sessionId) markWorking(data.sessionId, !ending);"), show);
 
         String question = branch("input_request", "debug");
@@ -97,13 +99,14 @@ class TabChatPageTest {
         assertTrue(branch("progress", "pong").contains("if (data.sessionId && data.sessionId !== displayedSessionId) "
                 + "markWorking(data.sessionId, true); else resetThinkingSafetyTimer();"));
 
-        String elsewhere = page.substring(page.indexOf("if (data.sessionId && data.sessionId !== displayedSessionId) { "
-                + "// That chat's task has ended"));
+        String elsewhere = page.substring(page.indexOf("if (data.sessionId && (currentView !== 'chat' || "
+                + "data.sessionId !== displayedSessionId)) { // That chat's task has ended"));
         elsewhere = elsewhere.substring(0, elsewhere.indexOf("return;"));
         assertFalse(elsewhere.contains("setThinking(false)") || elsewhere.contains("doneActivity()"),
                 "an answer in another chat does not end the task on screen: " + elsewhere);
         assertTrue(elsewhere.contains("markUnread(data.sessionId);")
-                && elsewhere.contains("showElsewhere('An answer arrived in another chat.', data.sessionId);"), elsewhere);
+                && elsewhere.contains("showElsewhere(currentView === 'chat' ? 'An answer arrived in another chat.' "
+                + ": 'An answer arrived.', data.sessionId);"), elsewhere);
         assertFalse(page.contains("showConnBanner('An answer") || page.contains("showConnBanner('A question"),
                 "the connection banner stays until a reconnect");
         assertTrue(function("loadSessionMessages").contains("hideElsewhere(sessionId);"), "opening that chat ends the notice");
@@ -117,9 +120,27 @@ class TabChatPageTest {
     void aLateHistoryIsDropped() {
         String load = function("loadSessionMessages");
         assertTrue(load.contains("var load = ++historyLoads;"), load);
-        assertTrue(load.contains(".then(function(data) { if (authToken !== asked || load !== historyLoads) return; clearMessages();"), load);
-        assertTrue(load.contains(".catch(function(e) { // ") && load.contains("if (load !== historyLoads) return; // a chat opened since is on screen clearMessages();"),
-                "nor its failure: " + load);
+        assertTrue(load.contains(".then(function(data) { if (authToken !== asked || load !== historyLoads "
+                + "|| currentView !== 'chat') return; clearMessages();"), load);
+        assertTrue(load.contains(".catch(function(e) { // ") && load.contains("if (load !== historyLoads || currentView !== 'chat') "
+                + "return; // a chat or view opened since is on screen clearMessages();"), "nor its failure: " + load);
+    }
+
+    @Test
+    @DisplayName("a late reply of Settings, Skills, a skill's page or Tasks is dropped once something else is on screen, a failure too")
+    void aLateViewIsDropped() {
+        for (String loader : new String[] {"loadSettings", "loadSkills", "loadSkillDetail", "loadTaskHistory"}) {
+            String load = function(loader);
+            assertTrue(load.contains("if (stale()) return; clearMessages();")
+                    && load.contains(".catch(function(e) { if (stale()) return; clearMessages();"), loader + ": " + load);
+        }
+        assertTrue(function("saveSkill").contains("if (btn.isConnected) loadSkillDetail(originalSkill.name);")
+                && function("saveSettings").contains("if (btn.isConnected) loadSettings();"),
+                "saved, and left meanwhile: not opened again");
+        for (String view : new String[] {"switchToTaskHistory", "openTaskDetail", "switchToSettings", "switchToSkills"}) {
+            assertTrue(function(view).contains("leaveShownChat(); clearMessages();"),
+                    view + " leaves the chat's working state behind: " + function(view));
+        }
     }
 
     @Test

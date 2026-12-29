@@ -329,8 +329,9 @@ class ChatPageTest {
                 "the line goes when the call has ended: " + show);
         assertTrue(page.contains("<div id=\"activity-live\"></div>"), "under the label, above the steps");
 
-        assertTrue(page.contains("if (data.taskRunning) { resumeShownChat(); if (data.doing) showStatus(data.doing); "
-                + "else showActivity('Working — reconnected to a task already running', null); }"),
+        assertTrue(page.contains("if (data.taskRunning) { if (currentView === 'chat') { resumeShownChat(); "
+                + "if (data.doing) showStatus(data.doing); "
+                + "else showActivity('Working — reconnected to a task already running', null); } }"),
                 "a reload is shown what the running task is doing, not a bare spinner");
         String background = page.substring(page.indexOf("function showBackgroundStatus(data, content) {"));
         background = background.substring(0, background.indexOf("function checkAuth()"));
