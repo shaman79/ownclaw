@@ -95,6 +95,10 @@ class TabChatPageTest {
         String question = branch("input_request", "debug");
         assertTrue(question.indexOf("markUnread(data.sessionId); return; }") < question.indexOf("setThinking(false);"),
                 "a question in another chat ends nothing here: " + question);
+        assertTrue(question.contains("if (data.sessionId && (currentView !== 'chat' || data.sessionId !== displayedSessionId)) {")
+                && !question.contains("ensureChatView()"), "nor does any close the view that is open: " + question);
+        assertTrue(question.contains("if (!document.activeElement.matches('input, textarea, select')) inputEl.focus();"),
+                "nor take the focus from a field in use: " + question);
         assertTrue(branch("debug", "progress").contains("if (!data.sessionId || data.sessionId === displayedSessionId) addMsg('debug', content);"));
         assertTrue(branch("progress", "pong").contains("if (data.sessionId && data.sessionId !== displayedSessionId) "
                 + "markWorking(data.sessionId, true); else resetThinkingSafetyTimer();"));

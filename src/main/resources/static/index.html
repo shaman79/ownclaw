@@ -3121,13 +3121,9 @@
 
     //  Session management
     /**
-     * Bring the chat view back without reloading history.
-     *
-     * A question from a skill, or any message, that arrives while Settings, Skills or Tasks is
-     * open was appended to a #messages element that is not on screen, and the composer is hidden
-     * in those views -- so the owner saw nothing to answer and the message was then destroyed by
-     * the next clearMessages(). Deliberately does NOT reload the transcript: that is what would
-     * wipe the message we are trying to show.
+     * Bring the chat view back from Settings, Skills or Tasks, with no chat drawn in it yet: at
+     * sign-out, and while there is no connection to switch the chat over, when its history is
+     * loaded after.
      */
     function ensureChatView() {
         if (currentView === 'chat') return;
@@ -6516,10 +6512,13 @@
                     showStatus(data);
                 } else if (type === 'input_request') {
                     // A question in another chat: that chat's task waits there, and this one's
-                    // working state is not touched. Marked, and said, as an answer there is.
+                    // working state is not touched. Marked, and said, as an answer there is -- and so
+                    // is any while Settings, Skills or Tasks is open: it closed the view, and what was
+                    // being edited there was gone. It is drawn when its chat is opened.
                     markWorking(data.sessionId, false);
-                    if (data.sessionId && data.sessionId !== displayedSessionId) {
-                        showElsewhere('A question arrived in another chat.', data.sessionId);
+                    if (data.sessionId && (currentView !== 'chat' || data.sessionId !== displayedSessionId)) {
+                        showElsewhere(currentView === 'chat' ? 'A question arrived in another chat.' : 'A question arrived.',
+                                data.sessionId);
                         markUnread(data.sessionId);
                         return;
                     }
@@ -6530,9 +6529,9 @@
                     // waiting on the user, which reads as "still working, do not touch it".
                     setThinking(false);
                     doneActivity();
-                    ensureChatView();   // unanswerable, then deleted, if Settings is open
                     addChoices(addMsg('input_request', content, data.taskId, null, data.timestamp), data.choices);
-                    try { inputEl.focus(); } catch (e) {}
+                    // To answer in, unless another field is being typed in.
+                    if (!document.activeElement.matches('input, textarea, select')) inputEl.focus();
                 } else if (type === 'debug') {
                     // In the chat of the task it is about.
                     if (!data.sessionId || data.sessionId === displayedSessionId) addMsg('debug', content);
