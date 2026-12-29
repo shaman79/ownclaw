@@ -571,6 +571,10 @@
             font-size: 13px;
             color: var(--text-2);
             font-weight: 500;
+            /* Whole, and scrolled within when it is long: it can name a task by its whole request. */
+            max-height: 6em;
+            overflow-y: auto;
+            overflow-wrap: anywhere;
         }
         #activity-tokens {
             font-size: 11px;
@@ -1887,6 +1891,8 @@
         .task-action-btn.danger:hover { color: var(--red); border-color: rgba(248,113,113,.3) }
         .task-action-btn.success:hover { color: var(--green); border-color: rgba(52,211,153,.3) }
         .task-action-btn:disabled { opacity: .4; cursor: not-allowed }
+        .task-action-btn.stop { width: auto; padding: 0 12px }
+        .tasks-running { margin-bottom: 20px }
 
         /*  Task card status badge  */
         .task-status-badge {
@@ -4108,17 +4114,18 @@
         if (!authToken || currentView !== 'tasks' || messagesEl.querySelector('.task-detail')) return;
         var stale = showLoading('Loading task history...');
 
-        // Fetch both tasks and run history in parallel
+        // Fetch tasks, run history and what runs now in parallel
         Promise.all([
             fetch('/api/scheduled-tasks', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson),
-            fetch('/api/scheduled-tasks/runs?limit=50', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson)
+            fetch('/api/scheduled-tasks/runs?limit=50', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson),
+            fetch('/api/scheduled-tasks/running', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson)
         ])
         .then(function(results) {
             if (stale()) return;
             clearMessages();
             var tasksData = results[0];
             var runsData = results[1];
-            renderTaskHistory(tasksData.tasks || [], runsData.runs || [], runsData.stats || {});
+            renderTaskHistory(tasksData.tasks || [], runsData.runs || [], runsData.stats || {}, results[2].tasks);
         })
         .catch(function(e) {
             if (stale()) return;
@@ -4131,12 +4138,21 @@
         });
     }
 
-    function renderTaskHistory(tasks, runs, stats) {
+    function renderTaskHistory(tasks, runs, stats, running) {
         var container = document.createElement('div');
         container.className = 'task-history';
 
         // ── Header ──
         container.innerHTML = '<div class="task-history-header"><h2>\uD83D\uDCCB Scheduled Tasks</h2></div>';
+
+        // ── What runs now ──
+        running = running.filter(function(t) { return !endedTasks[t.taskId]; });
+        if (running.length > 0) {
+            var runningNow = node('div', 'tasks-running');
+            runningNow.appendChild(node('div', 'task-section-title', 'Running Now'));
+            running.forEach(function(t) { runningNow.appendChild(buildRunningCard(t)); });
+            container.appendChild(runningNow);
+        }
 
         // ── Stats cards ──
         var statsDiv = document.createElement('div');
@@ -4216,6 +4232,45 @@
 
         messagesEl.insertBefore(container, thinkingEl);
         scrollBottom();
+    }
+
+    /**
+     * A task running now that was asked in no chat -- a scheduled run, /bg -- with a Stop of its
+     * own: no chat's reaches it.
+     */
+    function buildRunningCard(t) {
+        var card = node('div', 'active-task-card');
+        card.dataset.runId = t.taskId;
+        var header = node('div', 'active-task-card-header');
+        header.appendChild(node('span', 'task-status-badge running', t.stopping ? 'stopping' : 'running'));
+        var asked = node('span', 'active-task-desc', t.asked);
+        asked.title = t.asked;
+        header.appendChild(asked);
+        var actions = node('div', 'task-card-actions');
+        var stop = node('button', 'task-action-btn danger stop', 'Stop');
+        stop.type = 'button';
+        stop.disabled = t.stopping;
+        stop.addEventListener('click', function() {
+            taskAction('PUT', '/api/scheduled-tasks/running/' + encodeURIComponent(t.taskId) + '/stop');
+        });
+        actions.appendChild(stop);
+        header.appendChild(actions);
+        card.appendChild(header);
+        card.appendChild(node('div', 'active-task-meta', 'Running for ' + formatDuration(Math.max(0, Date.now() - t.startedAt))));
+        return card;
+    }
+
+    /** The tasks that ended while this page was open: a list read just before one did still names it. */
+    var endedTasks = {};
+
+    /** A task has ended: its card, when the page shows what runs now, goes. */
+    function removeRunningCard(taskId) {
+        endedTasks[taskId] = true;
+        var card = messagesEl.querySelector('.tasks-running [data-run-id="' + CSS.escape(taskId) + '"]');
+        if (!card) return;
+        var runningNow = card.parentNode;
+        card.remove();
+        if (!runningNow.querySelector('.active-task-card')) runningNow.remove();
     }
 
     function buildTaskCard(t) {
@@ -4344,8 +4399,8 @@
         }
         fetch(url, opts)
         .then(function(r) {
-            if (!r.ok) throw new Error('Request failed: ' + r.status);
-            return r.json();
+            // Not found: it has ended or was deleted since the list was loaded, as the list says once loaded again.
+            if (!r.ok && r.status !== 404) throw new Error('Request failed: ' + r.status);
         })
         .then(function() {
             // Reload the task history view
@@ -6652,14 +6707,15 @@
      */
     function showStatus(data) {
         var content = data.content || '';
+        var sub = data.status || '';
+        var ending = sub === 'completed' || sub === 'failed' || sub === 'need_input';
+        if (ending && data.taskId) removeRunningCard(data.taskId);
         // Unattended work -- a scheduled run, /bg -- is shown apart: its statuses
         // filled the activity strip of whatever chat was open, and started its spinner.
         if (data.data && data.data.background) { showBackgroundStatus(data, content); return; }
-        var sub = data.status || '';
         // A status of a task in another chat marks that chat in the list, and the chat on screen
         // is left alone: tasks of different chats run side by side. One that names no chat is of
         // no chat's task, and shown as it always was.
-        var ending = sub === 'completed' || sub === 'failed' || sub === 'need_input';
         if (data.sessionId) markWorking(data.sessionId, !ending);
         if (data.sessionId && data.sessionId !== displayedSessionId) return;
         if (currentView !== 'chat') return;   // nor is the strip opened over Settings, Skills or Tasks

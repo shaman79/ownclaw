@@ -148,6 +148,18 @@ class TabChatPageTest {
     }
 
     @Test
+    @DisplayName("what runs in no chat is listed on the Scheduled Tasks page, each with a Stop of its own, until it ends")
+    void whatRunsInNoChatCanBeStopped() {
+        assertTrue(function("loadTaskHistory").contains("fetch('/api/scheduled-tasks/running',"));
+        String card = function("buildRunningCard");
+        assertTrue(card.contains("taskAction('PUT', '/api/scheduled-tasks/running/' + encodeURIComponent(t.taskId) + '/stop');"), card);
+        assertFalse(card.contains("innerHTML"), "what was asked is drawn as text: " + card);
+        String show = function("showStatus");
+        int ended = show.indexOf("if (ending && data.taskId) removeRunningCard(data.taskId);");
+        assertTrue(ended >= 0 && ended < show.indexOf("showBackgroundStatus("), show);
+    }
+
+    @Test
     @DisplayName("a fate naming another chat takes the tab there only while the chat it was sent from is still on screen")
     void aFateMovesOnlyAnUnmovedTab() {
         assertTrue(function("send").contains("unanswered[clientId] = { text: text, files: files, chat: displayedSessionId, after: newestRow };"));
