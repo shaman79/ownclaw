@@ -851,10 +851,10 @@ The Executor maintains a `preferences.json` per user:
 
 ### 6.4 Authentication
 
-- **WebUI**: Login via username/password. Session token via JWT (30 days).
+- **WebUI**: Login via username/password. Session token via JWT (30 days), good for as long as the account has the password it was issued with. Every account changes its own password in Settings → Accounts (`POST /api/auth/password`): every other login ends, and the account's open sockets are closed.
 - **Owner**: The first account created is the owner (`ownclaw.auth.owner` overrides this by username). Self-registration exists only for that first account; afterwards `POST /api/auth/register` requires the owner's token. Every account can run code on the host, so accounts are never open to the public.
 - **Managing accounts** (owner only; Settings → Accounts in the web UI, `/api/users`, or chat commands): `/user list`, `/user add <username> <password>`, `/user disable <username|id>` (blocks login, invalidates existing tokens, unlinks Telegram; data is kept), `/user telegram <username> <telegram id>`.
-- **Telegram**: Only Telegram IDs the owner has linked may use the bot. An unknown sender is told their ID and ignored; no account is created for them.
+- **Telegram**: Only Telegram IDs the owner has linked may use the bot. An unknown sender is told their ID and ignored; no account is created for them. A forwarded message goes on with a line in front that says who wrote it: it is never a command and never a source of facts. A reply brings the message it replies to, as the chat has it (`telegram_messages`), in its cloud-safe text. Files are not read: the sender is told so.
 - There are no other roles yet: apart from account management, every account has the same powers.
 
 ### 6.5 User Isolation
@@ -1104,7 +1104,7 @@ All system-level failures (as opposed to skill/task-level failures) are handled 
 | Sandbox process crash | Non-zero exit + no result JSON | Treat as skill failure (step-level `on_fail` applies). Log stderr. | Normal skill failure flow |
 | Sandbox timeout | Process killed after deadline | Same as crash. Log timeout duration. | "⏱️ Skill timed out after {timeout}s" |
 | WebSocket disconnect mid-task | Connection close event | Task continues running. Pending approvals saved to DB. On reconnect: replay pending prompts + deliver results. | Results delivered on reconnect |
-| Telegram API down | HTTP error | Messages go out in order on one sender thread. A 429 is waited out for as long as Telegram says; a 5xx or network failure is tried three times (after 1 s, then 2 s), and a part still not taken ends the message there. | The owner is told which part did not arrive; the web chat has the whole answer |
+| Telegram API down | HTTP error | Messages go out in order on one sender thread. A 429 is waited out for as long as Telegram says; a 5xx or network failure is tried three times (after 1 s, then 2 s), and a part still not taken ends the message there. | The owner is told which part did not arrive; the web chat has the whole answer. Unreachable at the start, the bot keeps trying until Telegram answers; `/status` says how it stands |
 | Disk full | IOException on write | Alert immediately. Stop accepting new tasks. In-memory tasks continue. | "❌ Disk full. Cannot save data." |
 
 ### 9.2 Circuit Breaker
