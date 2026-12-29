@@ -591,6 +591,56 @@ class TelegramDeliveryTest {
         // a delivered question's answers offered -> "Yes, delete them" is a key.
     }
 
+    /** Wait until the bot is in this state. */
+    private void until(TelegramBotService.State state) throws Exception {
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (bot.state() != state && System.nanoTime() < end) Thread.sleep(5);
+        assertEquals(state, bot.state());
+    }
+
+    @Test
+    @DisplayName("started before the network is there, the bot polls once Telegram answers; started again, one poller is left")
+    void theBotWaitsForTelegram(@TempDir Path tmp) throws Exception {
+        start(tmp, "unused");
+        bot.retryMillis = 50;
+        FakeTelegram.Answer known = FakeTelegram.Answer.ok("{\"username\":\"testbot\"}");
+        telegram.otherwise.put("getMe", FakeTelegram.Answer.UNREACHABLE);
+        telegram.otherwise.put("getUpdates", FakeTelegram.Answer.SILENCE);
+        bot.start();
+        until(TelegramBotService.State.FAILING);
+        assertEquals(List.of(), telegram.bodies("getUpdates"));
+
+        // While it waits, a restart leaves one poller too.
+        bot.restart();
+        telegram.answer("getMe", FakeTelegram.Answer.refused(502), known);
+        until(TelegramBotService.State.POLLING);
+
+        telegram.otherwise.put("getMe", known);
+        for (int polls = 1; polls <= 3; polls++) {
+            long end = System.nanoTime() + 10_000_000_000L;
+            while (telegram.bodies("getUpdates").size() < polls && System.nanoTime() < end) Thread.sleep(5);
+            Thread.sleep(100);
+            assertEquals(polls, telegram.bodies("getUpdates").size());
+            assertEquals(1, telegram.waiting.get(), "one poller at a time");
+            bot.restart();
+        }
+        bot.stop();
+        assertEquals(TelegramBotService.State.OFF, bot.state());
+    }
+
+    @Test
+    @DisplayName("a token Telegram refuses is not tried again")
+    void aRefusedTokenIsFinal(@TempDir Path tmp) throws Exception {
+        start(tmp, "unused");
+        bot.retryMillis = 1;
+        telegram.otherwise.put("getMe", FakeTelegram.Answer.refused(401));
+        bot.start();
+        until(TelegramBotService.State.REFUSED);
+        Thread.sleep(100);
+        assertEquals(1, telegram.bodies("getMe").size());
+        assertEquals(List.of(), telegram.bodies("getUpdates"));
+    }
+
     @Test
     @DisplayName("a stopped bot sends nothing: its token may be the one just replaced")
     void aStoppedBotIsSilent(@TempDir Path tmp) throws Exception {

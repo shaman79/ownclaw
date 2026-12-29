@@ -2,6 +2,7 @@ package com.ownclaw.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ownclaw.interfaces.telegram.TelegramBotService;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -401,11 +402,10 @@ public class SetupWizardService {
         sb.append("- ").append(d.pythonPath != null ? "✅" : "❌").append(" Python: ")
             .append(d.pythonPath != null ? ("`" + d.pythonVersion + "` (" + d.pythonPath + ")") : "not found")
             .append('\n');
-        boolean tgEnabled = config.getTelegram().isEnabled()
-                && config.getTelegram().getBotToken() != null
-                && !config.getTelegram().getBotToken().isBlank();
-        sb.append("- ").append(tgEnabled ? "✅" : "⬜").append(" Telegram: ")
-            .append(tgEnabled ? "enabled" : "disabled").append('\n');
+        var telegram = telegramState();
+        sb.append("- ").append(telegram == TelegramBotService.State.POLLING ? "✅"
+                : telegram == TelegramBotService.State.OFF ? "⬜" : "❌")
+            .append(" Telegram: ").append(telegram.text()).append('\n');
 
         sb.append("\n---\n\n");
         sb.append("**Step 1/5 — Cloud LLM Provider**\n");
@@ -625,6 +625,12 @@ public class SetupWizardService {
         }
     }
 
+    /** What the bot does now; off where there is none (a test's wizard). */
+    private TelegramBotService.State telegramState() {
+        var bot = telegramBotProvider == null ? null : telegramBotProvider.getIfAvailable();
+        return bot == null ? TelegramBotService.State.OFF : bot.state();
+    }
+
     /** Validate a Telegram bot token via getMe. Returns bot username or null on failure. */
     private String checkTelegramToken(String token) {
         try {
@@ -677,10 +683,7 @@ public class SetupWizardService {
         }
         sb.append('\n');
         sb.append("- Python: ").append(d.pythonPath != null ? ("`" + d.pythonVersion + "`") : "not found").append('\n');
-        boolean tgEnabled = config.getTelegram().isEnabled()
-                && config.getTelegram().getBotToken() != null
-                && !config.getTelegram().getBotToken().isBlank();
-        sb.append("- Telegram: ").append(tgEnabled ? "enabled" : "disabled").append('\n');
+        sb.append("- Telegram: ").append(telegramState().text()).append('\n');
         sb.append("\nYou can now start chatting. Type `/help` for available commands.\n");
         sb.append("To re-run setup, type `/setup`.");
         return new WizardResponse(sb.toString(), true);

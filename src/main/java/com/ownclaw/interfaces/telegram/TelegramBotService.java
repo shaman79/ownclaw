@@ -49,8 +49,34 @@ public class TelegramBotService {
     private final ObjectMapper mapper;
     private final OkHttpClient httpClient;
 
-    private volatile boolean running = false;
-    private Thread pollingThread;
+    /** What the bot does now, for /status and /setup: whether it is really polling, not what is configured. */
+    public enum State {
+        OFF("off"),
+        CONNECTING("connecting"),
+        POLLING("polling"),
+        FAILING("not polling: the last try failed, trying again"),
+        REFUSED("off: Telegram refused the bot token");
+
+        private final String text;
+
+        State(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
+    private volatile State state = State.OFF;
+    /** The poller at work; null while the bot is stopped. A poller that is no longer this one ends. */
+    private volatile Thread poller;
+    /** The poller's call under way, which waits up to 30 s for messages: a stop ends it at once. */
+    private volatile Call pollerCall;
+    /** Held by a poller while it runs: after a restart the new one begins when the old one has ended. */
+    private final Object onePoller = new Object();
+    /** Between two tries of what failed. A test waits less. */
+    long retryMillis = 5000;
     private long lastUpdateId = 0;
 
     /** Maps Telegram chatId → userId for users that have interacted. */
@@ -113,8 +139,13 @@ public class TelegramBotService {
         this.httpClient = httpClient;
     }
 
+    /**
+     * Start the bot: its poller checks the token until Telegram has answered for it, then polls. The
+     * token used to be checked once, here: a server up before its router, after a power cut, had
+     * no bot until the next restart.
+     */
     @PostConstruct
-    public void start() {
+    public synchronized void start() {
         if (!config.isEnabled()) {
             log.info("Telegram bot disabled in config");
             return;
@@ -130,78 +161,103 @@ public class TelegramBotService {
         String tokenPrefix = token.contains(":") ? token.substring(0, token.indexOf(':')) : "(no colon in token)";
         log.info("Telegram bot token prefix: {}, length: {}", tokenPrefix, token.length());
 
-        // Validate token via getMe before starting poll loop
-        String botName = validateToken(token);
-        if (botName == null) {
-            log.error("Telegram bot token is INVALID (getMe returned error). Fix the token and restart.");
-            return;
-        }
-        log.info("Telegram bot verified: @{}", botName);
-
-        // Register bot menu commands so users see a / menu in Telegram
-        registerBotCommands(token);
-
-        running = true;
         restoreKnownChats();
-        pollingThread = new Thread(this::pollLoop, "telegram-poller");
-        pollingThread.setDaemon(true);
-        pollingThread.start();
-        log.info("Telegram bot polling started");
-    }
-
-    /** Call getMe to validate the token. Returns bot username or null. */
-    private String validateToken(String token) {
-        try {
-            Request req = new Request.Builder()
-                    .url("https://api.telegram.org/bot" + token + "/getMe")
-                    .get().build();
-            try (Response resp = httpClient.newCall(req).execute()) {
-                if (!resp.isSuccessful() || resp.body() == null) {
-                    log.error("Telegram getMe failed: HTTP {} — URL: {}", resp.code(),
-                            req.url().toString().replaceAll("bot[^/]+", "bot***"));
-                    return null;
-                }
-                JsonNode root = mapper.readTree(resp.body().string());
-                if (!root.path("ok").asBoolean(false)) return null;
-                return root.path("result").path("username").asText(null);
-            }
-        } catch (Exception e) {
-            log.error("Telegram getMe exception: {}", e.getMessage());
-            return null;
-        }
+        state = State.CONNECTING;
+        poller = new Thread(this::poll, "telegram-poller");
+        poller.setDaemon(true);
+        poller.start();
     }
 
     @PreDestroy
-    public void stop() {
-        running = false;
-        if (pollingThread != null) pollingThread.interrupt();
+    public synchronized void stop() {
+        Thread stopped = poller;
+        poller = null;
+        state = State.OFF;
+        if (stopped == null) return;
+        stopped.interrupt();
+        Call call = pollerCall;
+        if (call != null) call.cancel();
     }
 
     /** Restart the bot — called after setup wizard saves a new token. */
-    public void restart() {
+    public synchronized void restart() {
         stop();
         start();
     }
 
-    private void pollLoop() {
-        while (running && !Thread.currentThread().isInterrupted()) {
-            try {
-                pollUpdates();
-            } catch (Exception e) {
-                if (running) {
-                    log.warn("Telegram polling error: {}. Retrying in 5s...", e.getMessage());
-                    try { Thread.sleep(5000); } catch (InterruptedException ie) { break; }
+    public State state() {
+        return state;
+    }
+
+    /** Whether this thread is the poller at work: not one that was stopped, or replaced by a restart. */
+    private boolean atWork() {
+        return poller == Thread.currentThread();
+    }
+
+    /** The poller at work has come to this state; a refused token ends it. */
+    private synchronized void now(State now) {
+        if (!atWork()) return;
+        state = now;
+        if (now == State.REFUSED) poller = null;
+    }
+
+    private void poll() {
+        synchronized (onePoller) {
+            boolean connected = false;
+            while (atWork()) {
+                try {
+                    if (connected) pollUpdates();
+                    else connected = connect();
+                } catch (Exception e) {
+                    if (!atWork()) return;
+                    now(State.FAILING);
+                    log.warn("{}: {}. Retrying in {}s...", connected ? "Telegram polling error"
+                            : "The Telegram bot token could not be checked", e.getMessage(), retryMillis / 1000);
+                    try { Thread.sleep(retryMillis); } catch (InterruptedException ie) { return; }
                 }
             }
         }
     }
 
-    private void pollUpdates() throws IOException, InterruptedException {
-        String url = apiUrl("getUpdates") + "?timeout=30&offset=" + (lastUpdateId + 1);
-        Request request = new Request.Builder().url(url).get().build();
+    /**
+     * Check the token with getMe and get ready to poll. Telegram's refusal of it -- 401, or 404 for
+     * what does not look like a token -- is final: no later try goes better. Any other failure is
+     * thrown, and tried again: Telegram, or the network on the way to it, is not there yet.
+     *
+     * @return whether Telegram knows the bot
+     */
+    private boolean connect() throws IOException {
+        try (Response response = execute(apiUrl("getMe"))) {
+            if (response.code() == 401 || response.code() == 404) {
+                log.error("Telegram refused the bot token (HTTP {}): the bot is off until /setup is given "
+                        + "another.", response.code());
+                now(State.REFUSED);
+                return false;
+            }
+            if (!response.isSuccessful()) throw new IOException("getMe answered HTTP " + response.code());
+            JsonNode root = mapper.readTree(response.body().string());
+            if (!root.path("ok").asBoolean(false)) throw new IOException("getMe did not answer ok");
+            log.info("Telegram bot verified: @{}", root.path("result").path("username").asText());
+        }
+        // Register bot menu commands so users see a / menu in Telegram
+        registerBotCommands();
+        now(State.POLLING);
+        log.info("Telegram bot polling started");
+        return true;
+    }
 
-        try (Response response = httpClient.newCall(request).execute()) {
+    /** One of the poller's calls, which {@link #stop} ends. */
+    private Response execute(String url) throws IOException {
+        Call call = httpClient.newCall(new Request.Builder().url(url).get().build());
+        pollerCall = call;
+        if (!atWork()) throw new IOException("the bot was stopped");
+        return call.execute();
+    }
+
+    private void pollUpdates() throws IOException, InterruptedException {
+        try (Response response = execute(apiUrl("getUpdates") + "?timeout=30&offset=" + (lastUpdateId + 1))) {
             if (!response.isSuccessful()) {
+                now(State.FAILING);
                 log.warn("Telegram getUpdates failed: HTTP {}. Backing off 10s...", response.code());
                 Thread.sleep(10_000);
                 return;
@@ -209,8 +265,11 @@ public class TelegramBotService {
 
             JsonNode root = mapper.readTree(response.body().string());
             if (!root.path("ok").asBoolean(false)) return;
+            now(State.POLLING);
 
             for (JsonNode update : root.path("result")) {
+                // Stopped meanwhile: what is left is Telegram's to give the next poller.
+                if (!atWork()) return;
                 lastUpdateId = Math.max(lastUpdateId, update.path("update_id").asLong());
                 handleUpdate(update);
             }
@@ -360,7 +419,7 @@ public class TelegramBotService {
      */
     private void subscribe(String userId) {
         statusEmitter.subscribe(userId, this, msg -> {
-            if (!running || !forTelegram(msg)) return;
+            if (poller == null || !forTelegram(msg)) return;
             // Resolve the chat at DELIVERY time, not from whichever message happened to create
             // this subscription. The lambda used to capture that message's chatId, so once a
             // user had written from a second chat everything kept going to the first.
@@ -731,7 +790,7 @@ public class TelegramBotService {
     }
 
     /** Register slash commands so Telegram shows a native “/” menu button. */
-    private void registerBotCommands(String token) {
+    private void registerBotCommands() {
         try {
             var commands = List.of(
                     Map.of("command", "new",     "description", "Start a new chat session"),
@@ -747,7 +806,7 @@ public class TelegramBotService {
             );
             String json = mapper.writeValueAsString(Map.of("commands", commands));
             Request req = new Request.Builder()
-                    .url("https://api.telegram.org/bot" + token + "/setMyCommands")
+                    .url(apiUrl("setMyCommands"))
                     .post(RequestBody.create(json, MediaType.get("application/json")))
                     .build();
             try (Response resp = httpClient.newCall(req).execute()) {

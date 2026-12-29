@@ -7,6 +7,7 @@ import com.ownclaw.conversation.ConversationService;
 import com.ownclaw.core.ScheduledTaskService;
 import com.ownclaw.core.TaskQueue;
 import com.ownclaw.core.TokenUsageTracker;
+import com.ownclaw.interfaces.telegram.TelegramBotService;
 import com.ownclaw.observability.EventLogService;
 import com.ownclaw.sandbox.SkillJail;
 import com.ownclaw.skillrunner.SkillInteractionHandler;
@@ -14,6 +15,7 @@ import com.ownclaw.users.AuthService;
 import com.ownclaw.users.CredentialGrantService;
 import com.ownclaw.users.CredentialVault;
 import com.ownclaw.users.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -897,11 +899,24 @@ public class CommandHandler {
 
     // ── Status ──
 
+    /** The Telegram bot, asked what it does; null where there is none (a test's handler). */
+    private ObjectProvider<TelegramBotService> telegramBot;
+
+    /** Looked up when it is asked: the bot is made with this handler. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setTelegramBot(ObjectProvider<TelegramBotService> telegramBot) {
+        this.telegramBot = telegramBot;
+    }
+
     private String statusText() {
-        // Whether skills run isolated is part of the system's state the owner checks here,
-        // without opening the ops API.
-        String queue = "Queue size: " + taskQueue.getQueueSize();
-        return jail == null ? queue : queue + "\n" + jail.statusLine();
+        // Whether the Telegram bot is polling and skills run isolated is part of the system's state
+        // the owner checks here, without opening the ops API.
+        var status = new StringBuilder("Queue size: ").append(taskQueue.getQueueSize());
+        if (telegramBot != null) {
+            telegramBot.ifAvailable(bot -> status.append("\nTelegram bot: ").append(bot.state().text()));
+        }
+        if (jail != null) status.append('\n').append(jail.statusLine());
+        return status.toString();
     }
 
     // ── Log ──
