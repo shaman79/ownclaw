@@ -4619,10 +4619,11 @@
         fetch('/api/settings', {
             headers: { 'Authorization': 'Bearer ' + authToken }
         })
-        .then(okJson)
+        // Refused to every account but the owner's: of the settings, those have their own password.
+        .then(function(r) { return r.status === 403 ? null : okJson(r); })
         .then(function(data) {
             clearMessages();
-            renderSettings(data);
+            if (data) renderSettings(data); else addAccounts(settingsView());
         })
         .catch(function(e) {
             clearMessages();
@@ -4631,7 +4632,7 @@
         });
     }
 
-    function renderSettings(data) {
+    function settingsView() {
         var view = document.createElement('div');
         view.className = 'settings-view';
 
@@ -4640,6 +4641,11 @@
         header.className = 'settings-header';
         header.innerHTML = '<h2>\u2699\uFE0F Settings</h2>';
         view.appendChild(header);
+        return view;
+    }
+
+    function renderSettings(data) {
+        var view = settingsView();
 
         // Determine statuses
         var provider = data.cloud_provider || 'anthropic';
@@ -4771,15 +4777,7 @@
         actions.innerHTML = '<button class="settings-save-btn" id="settings-save">Save Settings</button>';
         view.appendChild(actions);
 
-        // ── Accounts (owner only; filled in by loadAccounts) ──
-        var accountsSection = document.createElement('div');
-        accountsSection.className = 'settings-section';
-        accountsSection.id = 'settings-accounts';
-        accountsSection.style.display = 'none';
-        view.appendChild(accountsSection);
-
-        messagesEl.appendChild(view);
-        loadAccounts();
+        addAccounts(view);
 
         // ── Wire up events ──
         // "Change" buttons for API keys — unlock the field for editing
@@ -4954,7 +4952,19 @@
         });
     }
 
-    // Accounts: the API answers 403 to everyone but the owner, and then the section stays hidden.
+    /** The Accounts section, last in the settings, and the settings shown; filled in by loadAccounts. */
+    function addAccounts(view) {
+        var accountsSection = document.createElement('div');
+        accountsSection.className = 'settings-section';
+        accountsSection.id = 'settings-accounts';
+        accountsSection.style.display = 'none';
+        view.appendChild(accountsSection);
+        messagesEl.appendChild(view);
+        loadAccounts();
+    }
+
+    // Accounts: the API answers 403 to everyone but the owner, whose section is then their own
+    // password alone.
     function accountsRequest(method, path, body) {
         return fetch('/api/users' + path, {
             method: method,
@@ -4973,7 +4983,49 @@
         if (!section || !authToken) return;
         accountsRequest('GET', '').then(function(accounts) {
             renderAccounts(section, accounts);
-        }).catch(function() { section.style.display = 'none'; });
+        }).catch(function() {
+            section.innerHTML = '<div class="settings-section-title"><span class="status-dot ok"></span>Account</div>';
+            section.style.display = '';
+        }).then(function() { addPasswordForm(section); });
+    }
+
+    /** The form for the password of the account signed in here. */
+    function addPasswordForm(section) {
+        var form = document.createElement('form');
+        form.className = 'settings-field account-add';
+        form.innerHTML =
+            '<input type="password" id="password-current" placeholder="Your current password" autocomplete="current-password">' +
+            '<input type="password" id="password-new" placeholder="New password" autocomplete="new-password">' +
+            '<input type="password" id="password-again" placeholder="New password again" autocomplete="new-password">' +
+            '<button class="settings-save-btn" id="password-change">Change password</button>';
+        section.appendChild(form);
+        form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            var password = document.getElementById('password-new').value;
+            if (password !== document.getElementById('password-again').value) {
+                showSettingsToast('The new passwords are not the same', true);
+                return;
+            }
+            var asked = authToken;   // a reply after logout or another login is dropped
+            fetch('/api/auth/password', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ current: document.getElementById('password-current').value, password: password })
+            }).then(function(r) {
+                return r.json().then(function(data) {
+                    if (!r.ok) throw new Error(data.error || 'Request failed');
+                    return data;
+                });
+            }).then(function(data) {
+                if (authToken !== asked) return;
+                // The server has ended every login of the account, this one's too, and closed the
+                // socket: it reconnects with this token.
+                authToken = data.token;
+                localStorage.setItem('ownclaw_token', authToken);
+                form.reset();
+                showSettingsToast('Password changed. Your other devices are signed out.', false);
+            }).catch(function(e) { showSettingsToast(e.message, true); });
+        });
     }
 
     function renderAccounts(section, accounts) {
@@ -6043,9 +6095,9 @@
             .then(function(data) {
                 if (data.authenticated && authToken) {
                     // The API has always returned an `owner` flag and the client never read it,
-                    // so every account saw the owner-only Skills and Settings buttons. Combined
-                    // with the API correctly refusing those calls, a non-owner got a plausible,
-                    // entirely blank settings screen rather than being told it was not for them.
+                    // so every account saw the owner-only Skills button. Combined with the API
+                    // correctly refusing those calls, a non-owner got a plausible, entirely blank
+                    // screen rather than being told it was not for them.
                     applyOwnerVisibility(data.owner === true);
                     enterChat();
                     return;
@@ -6070,8 +6122,8 @@
      */
     function applyOwnerVisibility(isOwner) {
         // Time vs cost and effort next to Send too: another account's chats run on the owner's
-        // defaults, whatever they would choose.
-        ['skills-btn', 'settings-btn', 'chat-options'].forEach(function(id) {
+        // defaults, whatever they would choose. Not Settings, where every account has its password.
+        ['skills-btn', 'chat-options'].forEach(function(id) {
             var el = document.getElementById(id);
             if (el) el.style.display = isOwner ? '' : 'none';
         });
@@ -6152,7 +6204,7 @@
      */
     function okJson(r) {
         if (r.status === 401) {
-            logout('Your session expired — please sign in again. Nothing was lost.');
+            refused('Your session expired — please sign in again. Nothing was lost.');
             throw new Error('Session expired — please log in again.');
         }
         if (!r.ok) {
@@ -6232,6 +6284,17 @@
         authSubmit.disabled = false;
         switchToLogin();
         if (reason) showAuthError(reason);
+    }
+
+    /**
+     * The server does not take this tab's token any more. When another tab has a newer one -- the
+     * password was changed there -- this browser is still signed in, and the page starts again with
+     * it: signing out here took that tab's token away.
+     */
+    function refused(reason) {
+        var stored = localStorage.getItem('ownclaw_token');
+        if (stored && stored !== authToken) location.reload();
+        else logout(reason);
     }
 
     authSubmit.addEventListener('click', doAuth);
@@ -6370,7 +6433,7 @@
             keepShownState();
             setThinking(false);
             stopHeartbeat();
-            if (e.code === 1008) { logout(); return; }
+            if (e.code === 1008) { refused(); return; }
             reconnectAttempt++;
             var delay = Math.min(3000 * reconnectAttempt, 30000);
             setConnState(false, 'Reconnecting...');

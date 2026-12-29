@@ -174,17 +174,19 @@ public class ResultDelivery {
                 : choices.stream().filter(com.ownclaw.interfaces.CommandHandler::isCommand).toList();
 
         String sessionId = null;
+        String row = null;
         String savedAt = null;
         try {
             sessionId = chat.get();
-            savedAt = conversations.timestampOf(conversations.saveResult(userId, sessionId, message, taskId, owner,
-                    offered));
+            row = conversations.saveResult(userId, sessionId, message, taskId, owner, offered);
+            savedAt = conversations.timestampOf(row);
         } catch (Exception e) {
             // Persisting is the more important half, but failing it must not also lose the push.
             log.warn("Could not persist a background result for {}: {}", userId, e.getMessage());
         }
         var data = new java.util.HashMap<String, Object>();
         if (sessionId != null) data.put("sessionId", sessionId);
+        if (row != null) data.put(ChatStatusEmitter.ROW, row);
         // When it was saved, so the page shows the time a reload of the chat will.
         if (savedAt != null) data.put("timestamp", savedAt);
         if (owner != null) data.put("ownerText", owner);

@@ -44,12 +44,20 @@ class SteeringTest {
         final List<TaskChat.Channel> channels = new CopyOnWriteArrayList<>();
         /** What each task was told it was sent with. */
         final List<ChatOptions> options = new CopyOnWriteArrayList<>();
+        /** What the owner wrote in each turn, as it is read for facts to keep. */
+        final List<List<String>> said = new CopyOnWriteArrayList<>();
         /** The inbox of the last task that had one. */
         volatile Inbox inbox;
 
         Driven() {
             super(null, null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null, null, null, null, null);
+        }
+
+        @Override
+        public void turnEnded(String userId, String sessionId, List<String> said, List<String> attachmentIds,
+                              AgentResult result, TaskChat.Channel channel) {
+            this.said.add(List.copyOf(said));
         }
 
         @Override
@@ -153,6 +161,24 @@ class SteeringTest {
         assertEquals("answered check the routers: done: check the routers", next());
         idle();
         assertEquals(List.of("check the routers"), loop.ran, "the task answers both; nothing runs twice");
+    }
+
+    @Test
+    @DisplayName("of a turn's messages, only what the owner wrote himself is read for facts: not a message he forwarded")
+    void aForwardedMessageIsReadForNoFact(@TempDir Path tmp) throws Exception {
+        start(tmp);
+        UserMessage first = message("A", "check the routers"), forwarded = message("A", "Forwarded: my lamp is a Hue");
+        forwarded = new UserMessage(forwarded.userId(), forwarded.sessionId(), forwarded.messageId(), forwarded.text(),
+                List.of(), forwarded.channel(), forwarded.options(), forwarded.answer(), null);
+        queue.send(first, false);
+        next();
+        queue.send(forwarded, false);
+        loop.commands.add("step");
+        assertEquals("read [Forwarded: my lamp is a Hue]", next(), "the task reads it whole");
+        loop.commands.add("end");
+        next();
+        idle();
+        assertEquals(List.of(List.of("check the routers")), loop.said);
     }
 
     @Test

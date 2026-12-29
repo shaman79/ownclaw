@@ -116,9 +116,9 @@ public class AgentContext {
         }
     }
 
-    /** {@code text} on one line: each run of control characters -- line breaks among them -- a space. */
+    /** {@code text} on one line: each run of control characters and line breaks, Unicode's too, a space. */
     public static String oneLine(String text) {
-        return text == null ? "" : text.replaceAll("\\p{Cntrl}+", " ").strip();
+        return text == null ? "" : text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]+", " ").strip();
     }
 
     // ── the task's results, and what may be said about them ──

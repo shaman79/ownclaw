@@ -1,6 +1,7 @@
 package com.ownclaw.users;
 
 import com.ownclaw.config.OwnClawConfig;
+import com.ownclaw.llm.CloudGateway;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -29,6 +30,16 @@ public class AuthService {
             super("Registration is closed. Ask the owner for an account.");
         }
     }
+
+    /** Thrown when a password is to be changed and the one given as the current one is not it. */
+    public static class WrongPasswordException extends RuntimeException {
+        public WrongPasswordException() {
+            super("The current password is wrong.");
+        }
+    }
+
+    /** The fewest characters a password has: an account's first one, and one it is changed to. */
+    public static final int MIN_PASSWORD_LENGTH = 4;
 
     private final JdbcTemplate jdbc;
     private final UserRepository userRepo;
@@ -79,8 +90,9 @@ public class AuthService {
      */
     public synchronized String register(String username, String password, String requesterId) {
         if (hasRegisteredUsers() && !isOwner(requesterId)) {
-            log.warn("Rejected account creation for '{}' (requester={}): registration is closed",
-                    username, requesterId != null ? requesterId : "anonymous");
+            // Without the name asked for: anybody can ask, for any text.
+            log.warn("Rejected account creation (requester={}): registration is closed",
+                    requesterId != null ? requesterId : "anonymous");
             throw new RegistrationClosedException();
         }
 
@@ -100,7 +112,7 @@ public class AuthService {
             """, userId, username, passwordHash);
 
         log.info("Registered user: {} ({})", username, userId);
-        return generateToken(userId, username);
+        return generateToken(userId, username, passwordHash);
     }
 
     /**
@@ -127,7 +139,33 @@ public class AuthService {
         }
 
         log.info("User logged in: {} ({})", username, userId);
-        return generateToken(userId, username);
+        return generateToken(userId, username, passwordHash);
+    }
+
+    /** Whether this is no password an account may have. */
+    public static boolean tooShort(String password) {
+        return password == null || password.length() < MIN_PASSWORD_LENGTH;
+    }
+
+    /**
+     * Change an account's password. Every login made with the old one ends with it, on every
+     * device ({@link #validateToken}).
+     *
+     * @return JWT token for the device it was changed on
+     * @throws WrongPasswordException if {@code current} is not the account's password
+     */
+    public String changePassword(String userId, String current, String password) {
+        Map<String, Object> user = userRepo.findById(userId).orElseThrow(WrongPasswordException::new);
+        String currentHash = (String) user.get("password_hash");
+        if (currentHash == null || !BCrypt.checkpw(current, currentHash)) throw new WrongPasswordException();
+
+        String passwordHash = BCrypt.hashpw(password, BCrypt.gensalt(12));
+        // Only in place of the password just checked: an account disabled meanwhile stays disabled.
+        int changed = jdbc.update("UPDATE users SET password_hash = ?, updated_at = datetime('now') "
+                + "WHERE id = ? AND password_hash = ?", passwordHash, userId, currentHash);
+        if (changed == 0) throw new WrongPasswordException();
+        log.info("Password changed: user={}", userId);
+        return generateToken(userId, (String) user.get("display_name"), passwordHash);
     }
 
     /**
@@ -188,7 +226,8 @@ public class AuthService {
     }
 
     /**
-     * Validate a JWT token and return the user ID.
+     * Validate a JWT token and return the user ID. A token is good for as long as the account has
+     * the password it was issued with.
      *
      * @return userId if token is valid, empty otherwise
      */
@@ -201,11 +240,14 @@ public class AuthService {
                     .getPayload();
 
             String userId = claims.getSubject();
-            // Verify the account still exists and has not been disabled. Tokens are only
-            // ever issued to login accounts, and disabling one clears its password hash —
-            // so this also cuts off tokens handed out before the account was disabled.
+            // Verify the account still exists and has the password the token was issued with.
+            // Tokens are only ever issued to login accounts, and disabling one clears its
+            // password hash — so this cuts off tokens handed out before the account was
+            // disabled, or its password changed, and those that name no password: issued before
+            // tokens did.
             boolean active = userRepo.findById(userId)
-                    .map(user -> user.get("password_hash") != null)
+                    .map(user -> (String) user.get("password_hash"))
+                    .map(hash -> CloudGateway.sha256_16(hash).equals(claims.get(PASSWORD, String.class)))
                     .orElse(false);
             return active ? Optional.of(userId) : Optional.empty();
         } catch (Exception e) {
@@ -214,10 +256,14 @@ public class AuthService {
         }
     }
 
-    private String generateToken(String userId, String username) {
+    /** The claim that says which password a token was issued with: a short hash of the stored, salted hash. */
+    private static final String PASSWORD = "pwd";
+
+    private String generateToken(String userId, String username, String passwordHash) {
         return Jwts.builder()
                 .subject(userId)
                 .claim("username", username)
+                .claim(PASSWORD, CloudGateway.sha256_16(passwordHash))
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000)) // 30 days
                 .signWith(jwtKey)

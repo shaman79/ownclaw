@@ -8,6 +8,7 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okio.Buffer;
 
+import java.io.IOException;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The Bot API, answered here: an OkHttp client whose interceptor records every call as
@@ -27,6 +29,10 @@ final class FakeTelegram {
     /** A canned reply: an HTTP status and a JSON body. */
     record Answer(int code, String body) {
         static Answer ok(String result) { return new Answer(200, "{\"ok\":true,\"result\":" + result + "}"); }
+        /** Telegram is not reached: the call fails without an answer. */
+        static final Answer UNREACHABLE = new Answer(0, "");
+        /** No answer for as long as the caller waits: a long poll while nothing is written. */
+        static final Answer SILENCE = new Answer(-1, "");
         static Answer refused(int code) { return new Answer(code, "{\"ok\":false,\"error_code\":" + code + "}"); }
         static Answer tooMany(int retryAfter) {
             return new Answer(429, "{\"ok\":false,\"error_code\":429,\"description\":\"Too Many Requests\","
@@ -40,6 +46,9 @@ final class FakeTelegram {
     final Map<String, Deque<Answer>> answers = new ConcurrentHashMap<>();
     /** What a method is answered once its queue is empty. */
     final Map<String, Answer> otherwise = new ConcurrentHashMap<>();
+
+    /** How many calls wait in {@link Answer#SILENCE} now. */
+    final AtomicInteger waiting = new AtomicInteger();
 
     /** Queue the next answers for a method. */
     void answer(String method, Answer... next) {
@@ -75,6 +84,17 @@ final class FakeTelegram {
         Deque<Answer> queued = answers.get(method);
         Answer a = queued == null || queued.isEmpty()
                 ? otherwise.getOrDefault(method, Answer.ok("true")) : queued.poll();
+        if (a == Answer.UNREACHABLE) throw new IOException("no route to host");
+        if (a == Answer.SILENCE) {
+            waiting.incrementAndGet();
+            try {
+                Thread.sleep(Long.MAX_VALUE);
+            } catch (InterruptedException e) {
+                throw new IOException("canceled");
+            } finally {
+                waiting.decrementAndGet();
+            }
+        }
         return new Response.Builder().request(r).protocol(Protocol.HTTP_1_1).code(a.code()).message("x")
                 .body(ResponseBody.create(a.body(), MediaType.get("application/json"))).build();
     }).build();

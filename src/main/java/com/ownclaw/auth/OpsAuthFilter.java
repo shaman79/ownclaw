@@ -73,15 +73,16 @@ public class OpsAuthFilter implements Filter {
         }
 
         if (!matches(presentedToken(request))) {
-            // Log the attempt but never the presented value.
+            // Log the attempt but never the presented value, and the path as it was sent: still
+            // encoded, it is one line.
             log.warn("Ops API rejected: {} {} from {}", request.getMethod(),
-                    path, clientAddress(request));
+                    request.getRequestURI(), clientAddress(request));
             deny(response, 401, "Valid ops token required");
             return;
         }
 
         // Every accepted ops call is audited: these endpoints read internal state.
-        log.info("Ops API: {} {}{} from {}", request.getMethod(), path,
+        log.info("Ops API: {} {}{} from {}", request.getMethod(), request.getRequestURI(),
                 request.getQueryString() == null ? "" : "?" + request.getQueryString(),
                 clientAddress(request));
         chain.doFilter(req, res);

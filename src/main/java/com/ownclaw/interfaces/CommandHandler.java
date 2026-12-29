@@ -7,6 +7,7 @@ import com.ownclaw.conversation.ConversationService;
 import com.ownclaw.core.ScheduledTaskService;
 import com.ownclaw.core.TaskQueue;
 import com.ownclaw.core.TokenUsageTracker;
+import com.ownclaw.interfaces.telegram.TelegramBotService;
 import com.ownclaw.observability.EventLogService;
 import com.ownclaw.sandbox.SkillJail;
 import com.ownclaw.skillrunner.SkillInteractionHandler;
@@ -14,6 +15,7 @@ import com.ownclaw.users.AuthService;
 import com.ownclaw.users.CredentialGrantService;
 import com.ownclaw.users.CredentialVault;
 import com.ownclaw.users.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -781,7 +783,8 @@ public class CommandHandler {
     }
 
     private static final String ADD_USAGE =
-            "Usage: `/user add <username> <password>` (password: at least 4 characters, no spaces)";
+            "Usage: `/user add <username> <password>` (password: at least "
+            + AuthService.MIN_PASSWORD_LENGTH + " characters, no spaces)";
 
     /** A well-formed {@code /user add}, as SECRET_COMMAND read it. */
     private String addUser(String userId, String username, String password) {
@@ -789,7 +792,7 @@ public class CommandHandler {
             return "Only the owner can manage accounts.";
         }
         password = password.strip();
-        if (!password.matches("(?U)\\S{4,}")) return ADD_USAGE;
+        if (AuthService.tooShort(password) || !password.matches("(?U)\\S+")) return ADD_USAGE;
         try {
             authService.register(username, password, userId);
             return "\u2705 Account **" + username + "** created.";
@@ -897,11 +900,24 @@ public class CommandHandler {
 
     // ── Status ──
 
+    /** The Telegram bot, asked what it does; null where there is none (a test's handler). */
+    private ObjectProvider<TelegramBotService> telegramBot;
+
+    /** Looked up when it is asked: the bot is made with this handler. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setTelegramBot(ObjectProvider<TelegramBotService> telegramBot) {
+        this.telegramBot = telegramBot;
+    }
+
     private String statusText() {
-        // Whether skills run isolated is part of the system's state the owner checks here,
-        // without opening the ops API.
-        String queue = "Queue size: " + taskQueue.getQueueSize();
-        return jail == null ? queue : queue + "\n" + jail.statusLine();
+        // Whether the Telegram bot is polling and skills run isolated is part of the system's state
+        // the owner checks here, without opening the ops API.
+        var status = new StringBuilder("Queue size: ").append(taskQueue.getQueueSize());
+        if (telegramBot != null) {
+            telegramBot.ifAvailable(bot -> status.append("\nTelegram bot: ").append(bot.state().text()));
+        }
+        if (jail != null) status.append('\n').append(jail.statusLine());
+        return status.toString();
     }
 
     // ── Log ──
@@ -1113,15 +1129,17 @@ public class CommandHandler {
     }
 
     private String handleScheduleRecurring(String userId, String args) {
-        // Parse: "every <schedule> : <task>" or "cron <expr> : <task>"
-        int colonIdx = args.indexOf(':');
-        if (colonIdx < 0) {
+        // Parse: "every <schedule> : <task>" or "cron <expr> : <task>". The colon between two digits
+        // is a time's: split there, "every monday at 9:30 : report" ran at 9:00 with the task
+        // "30 : report".
+        Matcher separator = Pattern.compile("(?<!\\d):|:(?!\\d)").matcher(args);
+        if (!separator.find()) {
             return "Use `:` to separate the schedule from the task.\n"
                     + "Example: `/schedule every day at 3am : backup my notes`";
         }
 
-        String schedulePart = args.substring(0, colonIdx).strip();
-        String taskDesc = args.substring(colonIdx + 1).strip();
+        String schedulePart = args.substring(0, separator.start()).strip();
+        String taskDesc = args.substring(separator.end()).strip();
 
         if (taskDesc.isBlank()) {
             return "Task description is required after the `:`";
@@ -1142,7 +1160,9 @@ public class CommandHandler {
 
         try {
             long id = scheduledTaskService.scheduleRecurring(userId, taskDesc, cronExpr, null);
-            return "✅ Recurring task **#" + id + "** created [" + cronExpr + "]: " + taskDesc;
+            String nextRun = String.valueOf(scheduledTaskService.getTask(userId, id).orElseThrow().get("next_run_at"));
+            return "✅ Recurring task **#" + id + "** created [" + cronExpr + "], next run **"
+                    + ScheduledTaskService.formatTime(Instant.parse(nextRun)) + "**: " + taskDesc;
         } catch (IllegalArgumentException e) {
             return "❌ Invalid cron expression: " + e.getMessage();
         } catch (IllegalStateException e) {

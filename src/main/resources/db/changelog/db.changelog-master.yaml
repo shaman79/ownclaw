@@ -89,3 +89,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/030-schedules-in-local-time.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/031-telegram-messages.sql
+      relativeToChangelogFile: false

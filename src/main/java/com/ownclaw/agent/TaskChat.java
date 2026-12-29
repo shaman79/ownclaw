@@ -571,16 +571,19 @@ public final class TaskChat {
     private void note(String content) {
         synchronized (this) {
             if (ended) return;
+            String row = null;
             String savedAt = null;
             try {
-                savedAt = conversations.saveProgress(task.userId(), sessionId, content, task.taskId(), null, null);
-                if (savedAt == null) return;
+                row = conversations.saveProgress(task.userId(), sessionId, content, task.taskId(), null, null);
+                if (row == null) return;
+                savedAt = conversations.timestampOf(row);
             } catch (RuntimeException e) {
                 log.warn("Task {}: a progress message could not be saved: {}", task.taskId(), e.getMessage());
             }
             if (channel == Channel.OPS) return;
             var data = new HashMap<String, Object>();
             data.put("sessionId", sessionId);
+            if (row != null) data.put(ChatStatusEmitter.ROW, row);
             if (savedAt != null) data.put("timestamp", savedAt);
             if (channel == Channel.TELEGRAM) data.put("telegram", true);
             emitter.emitForTask(task.userId(), task.taskId(), StatusMessage.Type.PROGRESS_MESSAGE, content, data);
@@ -606,11 +609,13 @@ public final class TaskChat {
         String ownerText = ownerBody == null ? null : header.line() + "\n\n" + ownerBody;
         synchronized (this) {
             if (ended) return;
+            String row = null;
             String savedAt = null;
             try {
-                savedAt = conversations.saveProgress(task.userId(), sessionId, content, task.taskId(), ownerText,
+                row = conversations.saveProgress(task.userId(), sessionId, content, task.taskId(), ownerText,
                         header.data());
-                if (savedAt == null) return;
+                if (row == null) return;
+                savedAt = conversations.timestampOf(row);
             } catch (RuntimeException e) {
                 log.warn("Task {}: a progress message could not be saved: {}", task.taskId(), e.getMessage());
             }
@@ -618,6 +623,7 @@ public final class TaskChat {
             var data = new HashMap<String, Object>();
             data.put("sessionId", sessionId);
             data.put("progress", header.data());
+            if (row != null) data.put(ChatStatusEmitter.ROW, row);
             if (savedAt != null) data.put("timestamp", savedAt);
             if (ownerText != null) data.put("ownerText", ownerText);
             if (read != null) data.put("read", read);

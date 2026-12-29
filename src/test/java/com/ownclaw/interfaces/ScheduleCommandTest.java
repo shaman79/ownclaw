@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code /schedule in <time> <task>}, through the real command handler and scheduler on the
  * migrated schema: the task kept is everything typed after the time, and the time is a whole
  * expression -- not a number found somewhere in the text, nor a clock time that does not exist.
+ * And {@code /schedule every <schedule> : <task>}: the minutes are the schedule's.
  */
 class ScheduleCommandTest {
 
@@ -61,6 +62,27 @@ class ScheduleCommandTest {
                 "summarise my mail:\n- the urgent ones\n- then the rest", Duration.ofHours(1));
         // Mutations: find() back in the duration pattern -> "notes"; the longest prefix without
         // whole matching -> "status"; no catch of the clock time -> "30" throws.
+    }
+
+    @Test
+    @DisplayName("a recurring task keeps its minutes and its text, and the reply says when it runs next")
+    void aRecurringTaskKeepsItsMinutes(@TempDir Path tmp) throws Exception {
+        start(tmp);
+        String[][] cases = {
+                {"every monday at 9:30 : send the report", "0 30 9 * * MON", "send the report"},
+                {"every day at 07:05: check the backup of 03:00", "0 5 7 * * *", "check the backup of 03:00"},
+                {"every day at 3am :5 pushups", "0 0 3 * * *", "5 pushups"},
+                {"cron 0 15 6 * * * : digest", "0 15 6 * * *", "digest"}};
+        for (String[] c : cases) {
+            String reply = commands.handle("u1", "/schedule " + c[0]).orElseThrow();
+            var row = jdbc.queryForMap("SELECT description, cron_expression, next_run_at FROM scheduled_tasks "
+                    + "ORDER BY id DESC LIMIT 1");
+            assertEquals(c[1], row.get("cron_expression"), c[0]);
+            assertEquals(c[2], row.get("description"), c[0]);
+            String next = ScheduledTaskService.formatTime(Instant.parse(String.valueOf(row.get("next_run_at"))));
+            assertTrue(reply.contains("next run **" + next + "**"), reply);
+        }
+        assertTrue(commands.handle("u1", "/schedule every day at 9:30 report").orElseThrow().startsWith("Use `:`"));
     }
 
     @Test

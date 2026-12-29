@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * REST controller for authentication: register and login.
+ * REST controller for authentication: register, login, and an account's own password.
  * Returns JWT tokens for WebSocket authentication.
  */
 @RestController
@@ -24,10 +24,12 @@ public class AuthController {
     private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     private final AuthService authService;
+    private final ChatWebSocketHandler chat;
     private final LoginBrake loginBrake = new LoginBrake(Clock.systemUTC());
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, ChatWebSocketHandler chat) {
         this.authService = authService;
+        this.chat = chat;
     }
 
     /**
@@ -71,9 +73,9 @@ public class AuthController {
         String username = body.get("username");
         String password = body.get("password");
 
-        if (username == null || username.isBlank() || password == null || password.length() < 4) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("error", "Username required, password must be at least 4 characters"));
+        if (username == null || username.isBlank() || AuthService.tooShort(password)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Username required, password must be at least "
+                    + AuthService.MIN_PASSWORD_LENGTH + " characters"));
         }
 
         String requesterId = bearerUserId(authHeader).orElse(null);
@@ -108,11 +110,7 @@ public class AuthController {
 
         String address = LoginBrake.addressOf(request);
         Duration wait = loginBrake.attempt(address);
-        if (!wait.isZero()) {
-            long seconds = wait.toSeconds() + 1;
-            return ResponseEntity.status(429).header("Retry-After", String.valueOf(seconds))
-                    .body(Map.of("error", "Too many failed logins. Try again in " + seconds + " seconds."));
-        }
+        if (!wait.isZero()) return tooMany(wait);
 
         try {
             String token = authService.login(username.trim(), password);
@@ -123,5 +121,47 @@ public class AuthController {
             log.warn("Failed login from {}", address);
             return ResponseEntity.status(401).body(Map.of("error", e.getMessage()));
         }
+    }
+
+    /**
+     * Change the password of the account that is signed in.
+     * POST /api/auth/password
+     * Body: {"current": "...", "password": "..."}
+     * Returns: {"token": "jwt..."} for this device. Every other login of the account ends, with its open
+     * sockets -- a socket is asked for its token only when it connects. 403 for a wrong current
+     * password, which counts as a failed login: 429 while the address has to wait.
+     */
+    @PostMapping("/password")
+    public ResponseEntity<?> changePassword(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                            @RequestBody Map<String, String> body, HttpServletRequest request) {
+        Optional<String> userId = bearerUserId(authHeader);
+        if (userId.isEmpty()) return ResponseEntity.status(401).body(Map.of("error", "Authentication required"));
+
+        String current = body.get("current");
+        String password = body.get("password");
+        if (current == null || AuthService.tooShort(password)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Current password required, the new one must be at least "
+                    + AuthService.MIN_PASSWORD_LENGTH + " characters"));
+        }
+
+        String address = LoginBrake.addressOf(request);
+        Duration wait = loginBrake.attempt(address);
+        if (!wait.isZero()) return tooMany(wait);
+
+        try {
+            String token = authService.changePassword(userId.get(), current, password);
+            loginBrake.succeeded(address);
+            chat.closeSockets(userId.get());
+            return ResponseEntity.ok(Map.of("token", token));
+        } catch (AuthService.WrongPasswordException e) {
+            log.warn("Wrong current password from {}", address);
+            return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private static ResponseEntity<?> tooMany(Duration wait) {
+        long seconds = wait.toSeconds() + 1;
+        return ResponseEntity.status(429).header("Retry-After", String.valueOf(seconds))
+                .body(Map.of("error", "Too many failed logins. Try again in " + seconds + " seconds."));
     }
 }
