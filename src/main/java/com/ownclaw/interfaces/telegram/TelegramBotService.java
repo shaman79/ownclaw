@@ -2,6 +2,7 @@ package com.ownclaw.interfaces.telegram;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ownclaw.agent.AgentContext;
 import com.ownclaw.agent.TaskChat;
 import com.ownclaw.config.OwnClawConfig;
 import com.ownclaw.config.SetupWizardService;
@@ -28,6 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Telegram bot that uses the HTTP Bot API directly (no heavy SDK).
@@ -305,6 +308,12 @@ public class TelegramBotService {
 
         subscribe(userId);
 
+        // Forwarded, the words are somebody else's. The line that says so goes in front of them here,
+        // before anything reads the text: with it, the text is no command.
+        boolean forwarded = message.hasNonNull("forward_origin");
+        String written = text;
+        if (forwarded) text = forwardedLine(message.path("forward_origin")) + "\n\n" + written;
+
         // ── /debug — toggle debug mode ──
         if (text.strip().equalsIgnoreCase("/debug")) {
             boolean enabled = debugService.toggle(userId);
@@ -316,7 +325,7 @@ public class TelegramBotService {
 
         // A secret command anywhere but on its own -- "/bg /cred set KEY VALUE", "store this:
         // /cred set KEY VALUE" -- is removed from the chat and goes nowhere: run, queued or
-        // handed to the agent, its secret would have gone on as text.
+        // handed to the agent, its secret would have gone on as text. A forwarded one is one of them.
         if (CommandHandler.misplacedSecret(text)) {
             deleteSecret(chatId, message.path("message_id").asLong());
             sendMessage(chatId, CommandHandler.MISPLACED_SECRET_ANSWER);
@@ -326,7 +335,7 @@ public class TelegramBotService {
         // "/queue <message>" queues its message instead of handing it to the running task, as the
         // web chat's Queue button does.
         String queued = CommandHandler.queued(text);
-        if (queued != null) text = queued;
+        if (queued != null) text = written = queued;
 
         // /forget and /keep answer with the fact itself: in the owner's private chat only, never a
         // group's (the facts are his).
@@ -366,8 +375,8 @@ public class TelegramBotService {
         }
 
         // A question waiting for an answer -- the setup wizard's -- takes this message instead
-        // of a new task.
-        if (queued == null && interactionHandler.hasPending(userId)) {
+        // of a new task, unless it is somebody else's.
+        if (queued == null && !forwarded && interactionHandler.hasPending(userId)) {
             boolean handled = interactionHandler.provideInput(userId, text);
             if (!handled) {
                 sendMessage(chatId, "No pending input request.");
@@ -377,7 +386,7 @@ public class TelegramBotService {
 
         // Persist user message for conversation history
         String currentSessionId = conversationService.getCurrentSession(userId);
-        conversationService.autoTitleIfNeeded(userId, currentSessionId, text);
+        conversationService.autoTitleIfNeeded(userId, currentSessionId, written);
         // The row id: the task reads the chat this row was saved in, up to it, and not the row
         // itself, which is its own text (ConversationService#contextOf).
         String currentMessageId =
@@ -403,10 +412,26 @@ public class TelegramBotService {
             // safe text. What is stored above for later turns is the safe text either way. A
             // question comes with the answers it offers, as keys to tap.
             sendMessage(chatId, chatId == telegramUserId ? result.shown() : result.response(), result.choices());
-        });
+        }, forwarded ? null : written);
         // What became of it, in a line, when there is anything to say.
         String fate = taskQueue.send(sent, queued != null).line();
         if (fate != null) sendMessage(chatId, fate);
+    }
+
+    /**
+     * The line in front of a forwarded message, from Telegram's {@code forward_origin}: that it was
+     * forwarded, by whom as Telegram names the sender -- a person, a person who hides the account, a
+     * group or a channel -- and that the user did not write it. A task used to read it as the user's
+     * own message. The name is the sender's to choose: it stays on the line and inside its
+     * quotation marks, whatever it holds.
+     */
+    static String forwardedLine(JsonNode origin) {
+        String name = Stream.of("/sender_user/first_name", "/sender_user/last_name", "/sender_user_name",
+                        "/sender_chat/title", "/chat/title")
+                .map(field -> origin.at(field).asText("")).filter(part -> !part.isBlank())
+                .collect(Collectors.joining(" "));
+        return "Forwarded message, written by \"" + AgentContext.oneLine(name).replaceAll("[\"\\p{Pi}\\p{Pf}]", "'")
+                + "\" and not the user's own words:";
     }
 
     /** What a group is told of /forget or /keep: they work in the private chat only. */

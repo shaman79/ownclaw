@@ -455,16 +455,17 @@ public class TaskQueue {
 
     /**
      * The turn is over and its answer delivered: what the owner wrote in it -- his message, then
-     * those the task read while it worked -- goes with the answer to the loop, whose local model
-     * reads them for facts to keep once it is free (AgentLoop#turnEnded). Whatever that throws
+     * those the task read while it worked, of each his own words alone ({@link
+     * UserMessage#ownWords}) -- goes with the answer to the loop, whose local model reads them for
+     * facts to keep once it is free (AgentLoop#turnEnded). Whatever that throws
      * costs the facts of this turn and nothing else.
      */
     private void turnEnded(UserMessage message, Inbox inbox, AgentResult result) {
         if (agentLoop == null) return;
         try {
             var said = new ArrayList<String>();
-            said.add(message.text());
-            for (UserMessage read : inbox.read()) said.add(read.text());
+            if (message.ownWords() != null) said.add(message.ownWords());
+            for (UserMessage read : inbox.read()) if (read.ownWords() != null) said.add(read.ownWords());
             agentLoop.turnEnded(message.userId(), message.sessionId(), said, message.attachmentIds(), result,
                     message.channel());
         } catch (RuntimeException e) {
