@@ -241,7 +241,8 @@ class ChatPastePageTest {
                 "signed out meanwhile, before the wait and after it: " + post);
         assertTrue(page.contains("fileChips.innerHTML = ''; pendingFiles = []; setConnState(false, 'Offline');"),
                 "the box's files go with the account");
-        assertTrue(page.contains("logoutBtn.addEventListener('click', function() { logout(); });"), "the click is no reason");
+        assertTrue(page.contains("logoutBtn.addEventListener('click', function() { inputEl.value = ''; logout(); });"),
+                "the click is no reason, and what was typed goes with the account");
         assertTrue(post.contains("if (notAnswering(r.status)) return again('HTTP ' + r.status);"), post);
         assertTrue(post.contains("}, function(err) { return again(err && err.message ? err.message : 'no answer'); });"), post);
         assertTrue(post.contains("if (!chips.some(function(c) { return c.isConnected; })) return Promise.resolve({ files: [] });"),

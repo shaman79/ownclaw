@@ -42,6 +42,12 @@ public final class SpecialActionSchemas {
         return m;
     }
 
+    /** For the model that writes a schedule's text: what {@link OutsideText} holds the run to, which nothing else tells it. */
+    static final String NAMES_ITS_SKILLS = "Name in it each skill the run needs, by its exact name, and "
+            + "schedule_manage or memory_manage if it is to use those: once a run has read a web page or a mail, it "
+            + "uses a skill that holds credentials and changes things, changes a schedule or stores a fact only when "
+            + "this text names it.";
+
     /** Every action {@link AgentLoop} handles before consulting the tool registry. */
     public static final List<ToolSpec> ALL = List.of(
 
@@ -140,7 +146,8 @@ public final class SpecialActionSchemas {
                             "action", ToolParam.required("string",
                                     "schedule_once | schedule_recurring | list | cancel | pause | resume"),
                             "description", ToolParam.optional("string",
-                                    "The task to run, as a self-contained message: the run does not see this chat."),
+                                    "The task to run, as a self-contained message: the run does not see this chat. "
+                                            + NAMES_ITS_SKILLS),
                             "time", ToolParam.optional("string",
                                     "When, in natural language, in the time zone DateTime is in."),
                             "schedule", ToolParam.optional("string",

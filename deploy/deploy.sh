@@ -1643,36 +1643,47 @@ prune_database_copies() {
 # not push out the copies made before builds. On the same disk: against a mistake, not against
 # the loss of the machine (deploy/README.md).
 nightly_backup() {
-    local db skills="$DEPLOY_DIR/skills/generated" name
+    # With the slash: a skills directory that is a link to another disk is followed.
+    local db skills="$DEPLOY_DIR/skills/generated/" name
     db=$(database_path)
     name="ownclaw-nightly-$(date '+%Y-%m-%d')"
-    [ -f "$db" ] && [ -d "$skills" ] || return 0
-    [ -e "$BACKUP_DIR/$name.db" ] && [ -e "$BACKUP_DIR/$name-skills.tar.gz" ] && return 0
+    [ -f "$db" ] || return 0
+    # Each by itself: a copy of the skills that keeps failing does not copy the database again
+    # every 15 minutes, over the one made in the night.
+    local -a missing=()
+    [ -e "$BACKUP_DIR/$name.db" ] || missing+=("$db")
+    [ -e "$BACKUP_DIR/$name-skills.tar.gz" ] || ! [ -d "$skills" ] || missing+=("$skills")
+    [ "${#missing[@]}" -gt 0 ] || return 0
     copies_place || return 1
 
     # A skill can keep files of any size. Copies must not fill the disk the service writes to.
     local need free
-    need=$(du -skc -- "$db" "$skills" 2>/dev/null | tail -1 | cut -f1) || true
+    need=$(du -skc -- "${missing[@]}" 2>/dev/null | tail -1 | cut -f1) || true
     free=$(df -Pk -- "$COPIES_DIR" | awk 'NR == 2 { print $4 }')
     if [ "$(( need * 2 ))" -gt "$free" ]; then
-        log "ERROR: no nightly copy: the database and the skills are $(( need / 1024 )) MB and only $(( free / 1024 )) MB is free"
+        log "ERROR: no nightly copy: what is to be copied is $(( need / 1024 )) MB and only $(( free / 1024 )) MB is free"
         return 1
     fi
 
-    copy_database "$db" "$COPIES_DIR/$name.db" || return 1
-    prune_nightly_copies .db
-    local archive="$COPIES_DIR/$name-skills.tar.gz" err="" rc=0
-    # tar's 1 is a file that changed while it was read, by a skill that was running: the archive is whole.
-    err=$( (umask 077; cd / && ${COPIES_AS[@]+"${COPIES_AS[@]}"} timeout 600 \
-        tar -czf "$archive.partial" -C "$DEPLOY_DIR/skills" generated) 2>&1 ) || rc=$?
+    if [ "${missing[0]}" = "$db" ]; then
+        copy_database "$db" "$COPIES_DIR/$name.db" || return 1
+        prune_nightly_copies .db
+        log "Nightly copy: $name.db ($(megabytes "$COPIES_DIR/$name.db") MB)"
+        [ -d "$skills" ] || log "No skills at $skills to copy"
+    fi
+    [ "${missing[-1]}" = "$skills" ] || return 0
+    local archive="$COPIES_DIR/$name-skills.tar.gz" said="" rc=0
+    # tar's 1 is a file that changed while it was read, by a skill that was running: the archive is
+    # whole. One it may not read is left out, and named in the log.
+    said=$( (umask 077; cd / && ${COPIES_AS[@]+"${COPIES_AS[@]}"} timeout 600 tar --ignore-failed-read \
+        --transform='s,^\.,generated,S' -czf "$archive.partial" -C "$skills" .) 2>&1 ) || rc=$?
     if [ "$rc" -gt 1 ] || ! ${COPIES_AS[@]+"${COPIES_AS[@]}"} mv -fT -- "$archive.partial" "$archive"; then
         ${COPIES_AS[@]+"${COPIES_AS[@]}"} rm -f -- "$archive.partial" 2>/dev/null || true
-        log "ERROR: the skills could not be copied (tar: $rc): ${err%%$'\n'*}"
+        log "ERROR: the skills could not be copied (tar: $rc): ${said%%$'\n'*}"
         return 1
     fi
     prune_nightly_copies -skills.tar.gz
-    log "Nightly copy: $name.db ($(megabytes "$COPIES_DIR/$name.db") MB) and $name-skills.tar.gz ($(megabytes "$archive") MB)"
-
+    log "Nightly copy: $name-skills.tar.gz ($(megabytes "$archive") MB)${said:+ -- ${said%%$'\n'*}}"
 }
 
 # Of the nightly copies whose names end in this, the newest MAX_NIGHTLY_BACKUPS stay: the name is the date.

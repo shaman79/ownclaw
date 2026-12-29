@@ -175,9 +175,13 @@ public class ConversationService {
     /**
      * Keep that a message in Telegram shows this row, or one part of it ({@link #inTelegram}). The
      * same chat and message again -- another bot numbers its own from the start -- is of the row
-     * given last.
+     * given last, and of none for null.
      */
     public void sentToTelegram(long chatId, long telegramMessageId, String rowId) {
+        if (rowId == null) {
+            jdbc.update("DELETE FROM telegram_messages WHERE chat_id = ? AND message_id = ?", chatId, telegramMessageId);
+            return;
+        }
         jdbc.update("INSERT INTO telegram_messages (chat_id, message_id, conversation_id) VALUES (?, ?, ?) "
                         + "ON CONFLICT(chat_id, message_id) DO UPDATE SET conversation_id = excluded.conversation_id",
                 chatId, telegramMessageId, rowId);

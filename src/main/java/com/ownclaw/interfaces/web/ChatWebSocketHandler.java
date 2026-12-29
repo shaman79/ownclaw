@@ -144,6 +144,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             session.close(CloseStatus.POLICY_VIOLATION);
             return;
         }
+        endEarlierSockets(session, userId);
 
         // Subscribe to status messages
         // Keyed on this session: a second tab adds a listener rather than replacing this
@@ -544,6 +545,29 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     /**
+     * A page has one socket at a time: one that connects again gave the last one up. The server can
+     * still hold that one, with a message in it that the page has put back in its box because
+     * nothing said it arrived -- read now, it would run a second time once the owner sends it again.
+     */
+    private void endEarlierSockets(WebSocketSession session, String userId) {
+        String page = queryParam(session, "page");
+        if (page == null) return;
+        session.getAttributes().put(PAGE, page);
+        for (WebSocketSession earlier : List.copyOf(sessions.getOrDefault(userId, Set.of()))) {
+            if (earlier == session || !page.equals(earlier.getAttributes().get(PAGE))) continue;
+            afterConnectionClosed(earlier, CloseStatus.GOING_AWAY);
+            // Apart: closing a line that is dead waits for an answer.
+            Thread.ofVirtual().name("ownclaw-earlier-socket").start(() -> {
+                try {
+                    earlier.close(CloseStatus.GOING_AWAY);
+                } catch (IOException e) {
+                    log.debug("An earlier socket could not be closed: {}", e.getMessage());
+                }
+            });
+        }
+    }
+
+    /**
      * Close every open socket of an account whose password was changed: its logins have ended, and a
      * socket is asked for its token only when it connects. Each is let go of before the first is
      * closed: closing can wait for a client that does not read, and one that ignores the close goes
@@ -891,6 +915,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     /** The key of a socket's attribute set when its page works in a chat of its own (tabs=1). */
     static final String TABS = "tabs";
+
+    /** The page a socket belongs to, as its address names it, in the socket's attributes (endEarlierSockets). */
+    private static final String PAGE = "page";
 
     /**
      * This socket's tab is in this chat from now on -- when its page works in a chat of its own.

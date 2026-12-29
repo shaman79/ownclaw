@@ -172,6 +172,18 @@ class RedactorTest {
         }
     }
 
+    @Test
+    @DisplayName("every form is found in a text whose lines are set in, as Telegram's quoted messages are, once and twice")
+    void everyFormIsFoundSetIn() {
+        for (Case c : FOUND) {
+            for (String blanks : List.of("    ", "        ")) {
+                String text = "They wrote:\n" + c.text().indent(blanks.length());
+                String out = new Redactor(null).filter("u1", text, Map.of(), new Redactor.Tally());
+                assertFalse(out.contains(c.value()), "left in: " + text + " -> " + out);
+            }
+        }
+    }
+
     /** {@code a.b.c.d}: private addresses written as numbers, the way a test names a range. */
     static String ip(int a, int b, int c, int d) {
         return a + "." + b + "." + c + "." + d;

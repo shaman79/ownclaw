@@ -138,7 +138,7 @@ Each call is recorded with the number of secrets removed and identifiers replace
 
 - **Critic agent**: before any tool runs, a rule-based critic checks the call — an unknown tool, a missing parameter, the same call repeated, a new skill that duplicates an existing one — and blocks it, and flags actions with side effects such as `shell_exec`.
 
-- **Unattended work keeps to its text**: once a scheduled or `/bg` task has read a web page or a mail, it uses a skill that holds credentials and changes things only when the task's own text names that skill. Text on a page cannot make a run that nobody watches log in somewhere, rewrite such a skill or set up a schedule. This is code, not a request to the model, and holds for both models.
+- **Unattended work keeps to its text**: once a scheduled or `/bg` task has read a web page or a mail, it uses a skill that holds credentials and changes things only when the task's own text names that skill. Text on a page cannot make a run that nobody watches change something with a login, rewrite a skill that holds one, set up a schedule or store a fact. This is code, not a request to the model, and holds for both models.
 
 - **No runaway work**: a skill that goes silent is stopped (stall detection), and a task ends when it is done, when you press Stop, or when it stops making progress.
 

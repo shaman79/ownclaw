@@ -322,7 +322,7 @@ public class TelegramBotService {
         // before anything reads the text: with it, the text is no command.
         boolean forwarded = message.hasNonNull("forward_origin");
         String written = text;
-        if (forwarded) text = forwardedLine(message.path("forward_origin")) + "\n\n" + written;
+        if (forwarded) text = forwardedLine(message.path("forward_origin")) + "\n\n" + indented(written);
 
         // ── /debug — toggle debug mode ──
         if (text.strip().equalsIgnoreCase("/debug")) {
@@ -446,7 +446,7 @@ public class TelegramBotService {
     private String lastAlbum = "";
 
     /**
-     * What stands in front of a reply: the message it replies to, each of its lines quoted, as its row
+     * What stands in front of a reply: the message it replies to, each of its lines indented, as its row
      * holds it for every later prompt -- the cloud-safe text, never the private one Telegram shows
      * and sends along. A reply used to reach the task as his words alone: "why? fix it". A message
      * with no row is not known: a command's reply, an answer to the setup wizard, one whose chat
@@ -456,7 +456,16 @@ public class TelegramBotService {
         var row = conversationService.inTelegram(userId, chatId, telegramMessageId);
         if (row == null) return "The user replies to an earlier message, which is not known here:";
         return "The user replies to this earlier message" + (row.role().equals("user") ? " of their own" : "") + ":\n"
-                + row.content().lines().map(line -> "> " + line).collect(Collectors.joining("\n"));
+                + indented(row.content());
+    }
+
+    /**
+     * Text that is not the user's message of now, each line set in by four blanks: a line of it
+     * that reads "USER: ..." does not pass for a turn of the chat. Blanks, not "> ": the privacy
+     * filter reads past them, and knows "option key '...'" for a WiFi key only at a line's start.
+     */
+    private static String indented(String text) {
+        return text.lines().map(line -> "    " + line).collect(Collectors.joining("\n"));
     }
 
     /**
@@ -738,9 +747,9 @@ public class TelegramBotService {
         }
     }
 
-    /** Keep which row a message shows, the bot's or his. Failing it costs a reply to it what it replies to, nothing now. */
+    /** Keep which row a message shows, the bot's or his, or that it shows none. Failing it costs a reply to it what it replies to, nothing now. */
     private void keepRow(long chatId, long messageId, String row) {
-        if (row == null || messageId == 0) return;
+        if (messageId == 0) return;
         try {
             conversationService.sentToTelegram(chatId, messageId, row);
         } catch (RuntimeException e) {

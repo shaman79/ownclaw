@@ -419,6 +419,12 @@ public class CommandHandler {
             + "`/cred set KEY VALUE` (or `/user add NAME PASSWORD`) typed on its own. Inside another "
             + "command or a message it would have been passed on as text.";
 
+    /** Of the text of a /bg or scheduled task, in their help: what the run is held to (OutsideText). */
+    private static final String NAMES_ITS_SKILLS = "When the task reads a web page or a mail and then needs a skill "
+            + "that logs in somewhere and changes things, name that skill in the task, as in \"look up the weather "
+            + "and mail it to me with smtp_send_email\". Nobody watches such a run, so after reading it uses only "
+            + "the ones you named.";
+
     /** What /bg and /schedule answer a command given as their task: no task is a command. */
     static final String COMMAND_AS_TASK = "Not run: a task is said in words. A command is run by "
             + "typing it on its own, not as another command's task.";
@@ -546,7 +552,7 @@ public class CommandHandler {
         String task = fullMessage.length() > 3 ? fullMessage.substring(3).strip() : "";
         if (task.isBlank()) {
             return "Usage: `/bg <task>` — runs it in the background and tells you when it is done.\n"
-                    + "Use it for anything you do not want to sit and wait for.";
+                    + "Use it for anything you do not want to sit and wait for.\n" + NAMES_ITS_SKILLS;
         }
         // "/bg /creds set KEY VALUE" ran "/creds set KEY VALUE" as a task: the cloud model was
         // handed a password the mistyped command was meant to store.
@@ -1090,7 +1096,9 @@ public class CommandHandler {
                   - Example: `/schedule cron 0 0 3 * * * : nightly backup`
                 - `/schedule cancel <id>` — Cancel a scheduled task
                 - `/schedule pause <id>` — Pause a scheduled task
-                - `/schedule resume <id>` — Resume a paused task""";
+                - `/schedule resume <id>` — Resume a paused task
+
+                """ + NAMES_ITS_SKILLS;
     }
 
     private String handleScheduleDeferred(String userId, String args) {

@@ -1039,7 +1039,8 @@ public class ThinkingEngine {
         sb.append("schedule_manage:\n");
         sb.append("  action=schedule_once|schedule_recurring|list|cancel|pause|resume\n");
         sb.append("  description: task message | time: natural language | schedule: natural language or Spring cron\n");
-        sb.append("  max_runs | task_id (for cancel/pause/resume)\n\n");
+        sb.append("  max_runs | task_id (for cancel/pause/resume)\n");
+        sb.append("  ").append(SpecialActionSchemas.NAMES_ITS_SKILLS).append("\n\n");
 
         // 'steps' was advertised as required, which is why this was never once used in seven
         // months of production. Pre-specifying every tool AND its params demands foreknowledge

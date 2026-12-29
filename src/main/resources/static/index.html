@@ -6383,7 +6383,24 @@
     authSubmit.addEventListener('click', doAuth);
     authPassword.addEventListener('keydown', function(e) { if (e.key === 'Enter') doAuth(); });
     authUsername.addEventListener('keydown', function(e) { if (e.key === 'Enter') authPassword.focus(); });
-    logoutBtn.addEventListener('click', function() { logout(); });
+    // What was typed goes with the account too -- not when the session merely ended (refused): then
+    // it is still there after the sign-in.
+    logoutBtn.addEventListener('click', function() { inputEl.value = ''; logout(); });
+
+    /** The account a sign-in's token is for, null when it cannot be read. */
+    function accountOf(token) {
+        try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; }
+        catch (e) { return null; }
+    }
+
+    // Another tab has a newer token of the same account -- the password was changed there: taken
+    // over at once, so that this tab goes on without a reload, and what is typed in it stays.
+    window.addEventListener('storage', function(e) {
+        if (e.key === 'ownclaw_token' && e.newValue && authToken
+                && accountOf(e.newValue) !== null && accountOf(e.newValue) === accountOf(authToken)) {
+            authToken = e.newValue;
+        }
+    });
 
     //  Connection state 
     function setConnState(online, label) {
@@ -6516,6 +6533,13 @@
     document.addEventListener('visibilitychange', function() { if (!document.hidden) checkLine(); });
     window.addEventListener('online', checkLine);
 
+    /**
+     * This page, for as long as it is loaded: a socket that connects ends the one the same page had
+     * before, which a line that died can leave open on the server. What was sent into it could
+     * still be read there, after the page had put it back in the box.
+     */
+    var PAGE_ID = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+
     /** The pending reconnect, so logging out (or back in) can cancel it. */
     var reconnectTimer = null;
 
@@ -6537,7 +6561,7 @@
         // And the chat this tab works in, so what the server says on connect is about that chat.
         var tabChat = displayedSessionId || storedChat();
         var chatParam = '&tabs=1' + (tabChat ? '&chat=' + encodeURIComponent(tabChat) : '');
-        ws = new WebSocket(proto + '//' + location.host + '/ws/chat' + tokenParam + chatParam);
+        ws = new WebSocket(proto + '//' + location.host + '/ws/chat' + tokenParam + chatParam + '&page=' + PAGE_ID);
         needsInitialLoad = true;
 
         ws.onopen = function() {
@@ -6547,7 +6571,8 @@
             reconnectAttempt = 0;
         };
 
-        ws.onclose = connectionClosed;
+        // The late close of a socket from before a sign-in is none of the one there is now.
+        ws.onclose = function(e) { if (!ws || this === ws) connectionClosed(e); };
 
         ws.onmessage = function(e) {
             heard = true;
@@ -6784,7 +6809,8 @@
         var content = data.content || '';
         var sub = data.status || '';
         var ending = sub === 'completed' || sub === 'failed' || sub === 'need_input';
-        if (ending && data.taskId) removeRunningCard(data.taskId);
+        // Its last status alone, which carries the totals: a step of it can end or fail too.
+        if (ending && data.taskId && data.data && data.data.totalSteps != null) removeRunningCard(data.taskId);
         // Unattended work -- a scheduled run, /bg -- is shown apart: its statuses
         // filled the activity strip of whatever chat was open, and started its spinner.
         if (data.data && data.data.background) { showBackgroundStatus(data, content); return; }
@@ -8022,8 +8048,10 @@
             return !saved;
         });
         if (!back.length) return;
+        // A command last: in front of the others it would take them for its own text.
         inputEl.value = back.map(function(m) { return m.text; })
-                .concat(inputEl.value.trim() ? inputEl.value : []).join('\n\n');
+                .concat(inputEl.value.trim() ? inputEl.value : [])
+                .sort(function(a, b) { return (a.charAt(0) === '/') - (b.charAt(0) === '/'); }).join('\n\n');
         inputEl.dispatchEvent(new Event('input'));
         back.forEach(function(m) {
             m.files.forEach(function(f) { fileChips.appendChild(f.chip); pendingFiles.push(f); });

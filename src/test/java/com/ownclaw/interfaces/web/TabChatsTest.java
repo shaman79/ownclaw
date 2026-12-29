@@ -123,6 +123,11 @@ class TabChatsTest {
         return new Tab("ws://localhost/ws/chat?token=t&tabs=1" + (chatId == null ? "" : "&chat=" + chatId));
     }
 
+    /** A socket of the page of this id: the page has one at a time. */
+    private Tab ofPage(String pageId) throws Exception {
+        return new Tab("ws://localhost/ws/chat?token=t&tabs=1&chat=" + x + "&page=" + pageId);
+    }
+
     /** A tab of a page from before: it names no chat, and follows the account's open one. */
     private Tab oldPage() throws Exception {
         return new Tab("ws://localhost/ws/chat?token=t");
@@ -159,6 +164,18 @@ class TabChatsTest {
         a.send("message", "one more", theirs);
         assertEquals(List.of(), asked(theirs), "another account's chat names nothing here");
         assertEquals(3, asked(x).size(), "it stays in the tab's own chat");
+    }
+
+    @Test
+    @DisplayName("a page that connects again ends its earlier socket: what was sent into it is not run after the page put it back in the box")
+    void aPageHasOneSocket() throws Exception {
+        Tab gaveUp = ofPage("p1"), another = ofPage("p2");
+        Tab again = ofPage("p1");
+        gaveUp.send("message", "restart the router", x);
+        assertEquals(List.of(), asked(x), "the socket the page gave up is not read any more");
+        again.send("message", "restart the router", x);
+        another.send("message", "and the lunch?", x);
+        assertEquals(List.of("restart the router", "and the lunch?"), asked(x), "once, and the other tab goes on");
     }
 
     @Test

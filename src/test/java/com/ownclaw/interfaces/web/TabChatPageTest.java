@@ -43,7 +43,7 @@ class TabChatPageTest {
         String connect = function("connect");
         assertTrue(connect.contains("var tabChat = displayedSessionId || storedChat();")
                 && connect.contains("var chatParam = '&tabs=1' + (tabChat ? '&chat=' + encodeURIComponent(tabChat) : '');")
-                && connect.contains("'/ws/chat' + tokenParam + chatParam"), connect);
+                && connect.contains("'/ws/chat' + tokenParam + chatParam + '&page=' + PAGE_ID"), connect);
         assertTrue(function("send").contains("if (displayedSessionId) payload.sessionId = displayedSessionId;"));
         assertTrue(page.contains("ws.send(JSON.stringify({ type: 'cancel', sessionId: displayedSessionId }));"),
                 "Stop stops the chat on screen");
@@ -155,7 +155,7 @@ class TabChatPageTest {
         assertTrue(card.contains("taskAction('PUT', '/api/scheduled-tasks/running/' + encodeURIComponent(t.taskId) + '/stop');"), card);
         assertFalse(card.contains("innerHTML"), "what was asked is drawn as text: " + card);
         String show = function("showStatus");
-        int ended = show.indexOf("if (ending && data.taskId) removeRunningCard(data.taskId);");
+        int ended = show.indexOf("if (ending && data.taskId && data.data && data.data.totalSteps != null) removeRunningCard(data.taskId);");
         assertTrue(ended >= 0 && ended < show.indexOf("showBackgroundStatus("), show);
     }
 
