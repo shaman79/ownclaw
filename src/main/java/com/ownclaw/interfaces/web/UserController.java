@@ -58,8 +58,9 @@ public class UserController {
 
         String username = body.get("username");
         String password = body.get("password");
-        if (username == null || username.isBlank() || password == null || password.length() < 4) {
-            return badRequest("Username required, password must be at least 4 characters");
+        if (username == null || username.isBlank() || AuthService.tooShort(password)) {
+            return badRequest("Username required, password must be at least "
+                    + AuthService.MIN_PASSWORD_LENGTH + " characters");
         }
         try {
             authService.register(username.trim(), password, userId);

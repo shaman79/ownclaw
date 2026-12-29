@@ -137,6 +137,13 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         String named = queryParam(session, "chat");
         if (named != null && conversationService.hasChat(userId, named)) bind(session, named);
         sessions.computeIfAbsent(userId, u -> ConcurrentHashMap.newKeySet()).add(session);
+        // Asked again now that closeSockets finds it: a password changed since the token was read
+        // ended only the sockets there were.
+        if (authService.validateToken(queryParam(session, "token")).isEmpty()) {
+            afterConnectionClosed(session, CloseStatus.POLICY_VIOLATION);
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
 
         // Subscribe to status messages
         // Keyed on this session: a second tab adds a listener rather than replacing this
@@ -533,9 +540,28 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         send(session, said);
     }
 
+    /**
+     * Close every open socket of an account whose password was changed: its logins have ended, and a
+     * socket is asked for its token only when it connects. Each is let go of before the first is
+     * closed: closing can wait for a client that does not read, and one that ignores the close goes
+     * on sending.
+     */
+    public void closeSockets(String userId) {
+        List<WebSocketSession> open = List.copyOf(sessions.getOrDefault(userId, Set.of()));
+        for (WebSocketSession session : open) afterConnectionClosed(session, CloseStatus.NORMAL);
+        for (WebSocketSession session : open) {
+            try {
+                session.close(CloseStatus.NORMAL);
+            } catch (IOException e) {
+                log.debug("A socket could not be closed: {}", e.getMessage());
+            }
+        }
+    }
+
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        String userId = (String) session.getAttributes().get("userId");
+        // Taken away: nothing the socket still sends is read (handleTextMessage).
+        String userId = (String) session.getAttributes().remove("userId");
         if (userId != null) {
             // Two-argument remove: only drop the entry if it is still THIS socket.
             //

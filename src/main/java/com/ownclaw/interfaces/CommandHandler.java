@@ -783,7 +783,8 @@ public class CommandHandler {
     }
 
     private static final String ADD_USAGE =
-            "Usage: `/user add <username> <password>` (password: at least 4 characters, no spaces)";
+            "Usage: `/user add <username> <password>` (password: at least "
+            + AuthService.MIN_PASSWORD_LENGTH + " characters, no spaces)";
 
     /** A well-formed {@code /user add}, as SECRET_COMMAND read it. */
     private String addUser(String userId, String username, String password) {
@@ -791,7 +792,7 @@ public class CommandHandler {
             return "Only the owner can manage accounts.";
         }
         password = password.strip();
-        if (!password.matches("(?U)\\S{4,}")) return ADD_USAGE;
+        if (AuthService.tooShort(password) || !password.matches("(?U)\\S+")) return ADD_USAGE;
         try {
             authService.register(username, password, userId);
             return "\u2705 Account **" + username + "** created.";

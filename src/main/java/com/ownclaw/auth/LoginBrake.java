@@ -14,7 +14,8 @@ import java.util.Map;
 /**
  * Slows down guessing a password: after {@link #FREE} failed logins in a row an address waits before
  * its next attempt, ten seconds at first and twice as long after each further failure, up to fifteen
- * minutes. A login that succeeds clears it, whichever account it was to. Each address waits for its
+ * minutes. A wrong current password, when one is to be changed, is a failed login too. A login that
+ * succeeds clears it, whichever account it was to. Each address waits for its
  * own failures only, so nobody can keep the owner out by failing from somewhere else.
  */
 public final class LoginBrake {
