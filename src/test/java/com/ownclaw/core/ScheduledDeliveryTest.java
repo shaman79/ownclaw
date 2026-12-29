@@ -366,7 +366,7 @@ class ScheduledDeliveryTest {
                     Instant.now().minusSeconds(60).toString(), id);
             scheduler.pollDueTasks();
         }
-        var controller = new ScheduledTaskController(scheduler);
+        var controller = new ScheduledTaskController(scheduler, null, null);
         HttpServletRequest request = (HttpServletRequest) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{HttpServletRequest.class},
                 (p, m, args) -> "getAttribute".equals(m.getName()) && "userId".equals(args[0]) ? USER : null);

@@ -18,6 +18,7 @@ import com.ownclaw.observability.DebugSessionService;
 import com.ownclaw.observability.EventLogService;
 import com.ownclaw.observability.TaskTraceService;
 import com.ownclaw.privacy.Redactor;
+import com.ownclaw.privacy.VaultSecrets;
 import com.ownclaw.sandbox.SandboxManager;
 import com.ownclaw.users.CredentialVault;
 import org.slf4j.Logger;
@@ -4981,5 +4982,21 @@ public class AgentLoop {
         AgentContext context = inFlight.get(taskId);
         LiveCall call = context == null ? null : context.liveCall();
         return call == null ? null : call.forOps();
+    }
+
+    /** A task running now that was asked in no chat turn: what it was asked, since when it runs, and whether it is being stopped. */
+    public record OutsideChats(String taskId, String asked, long startedAt, boolean stopping) {}
+
+    /**
+     * This user's tasks running now that were asked in no chat turn -- a scheduled run, /bg, a
+     * self-repair -- the longest running first: the Stop of no chat stops one of them, so each is
+     * stopped by its id.
+     */
+    public List<OutsideChats> outsideChats(String userId) {
+        return inFlight.values().stream()
+                .filter(context -> context.chatSession() == null && context.userId().equals(userId))
+                .map(context -> new OutsideChats(context.taskId(), VaultSecrets.scrub(userId, context.asked()),
+                        context.startTimeMs(), context.isCancelled()))
+                .sorted(Comparator.comparingLong(OutsideChats::startedAt)).toList();
     }
 }

@@ -217,6 +217,14 @@ public class AgentContext {
     public void setRepair(SkillSelfRepair.Job repair) { this.repair = repair; }
 
     /**
+     * What the task was asked, as its user is shown it while it runs; a repair by its skill -- its
+     * goal, written by code for the model, is its evidence and its rules.
+     */
+    public String asked() {
+        return repair == null ? originalMessage : "Self-repair of the skill '" + repair.skill() + "'";
+    }
+
+    /**
      * How many results the task had when the skill under repair was last changed: the runs of it
      * after that are the check of the change. -1 while it has not been changed.
      */

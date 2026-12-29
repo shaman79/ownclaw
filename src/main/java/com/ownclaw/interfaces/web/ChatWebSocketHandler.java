@@ -388,6 +388,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 sendToSession(session, "user", CommandHandler.displayed(userMessage));
             }
             sendToSession(session, "system", CommandHandler.MISPLACED_SECRET_ANSWER);
+            sendCame(session, clientId);
             return;
         }
 
@@ -433,6 +434,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                     : typed.split("(?U)[\\s\\p{Cf}]", 2)[0] + (typed.matches("(?U)[^\\s\\p{Cf}]+") ? "" : " \u2026"));
             if (handledAsCommand.isPresent() || !waiting) {
                 handleCommand(userId, typed, handledAsCommand, opened, session);
+                sendCame(session, clientId);
                 return;
             }
             // Not a command, and something is waiting for an answer: it is the answer.
@@ -442,6 +444,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             if (!handled) {
                 sendToSession(session, "system", "No pending input request.");
             }
+            sendCame(session, clientId);
             return;
         }
 
@@ -556,6 +559,15 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 log.debug("A socket could not be closed: {}", e.getMessage());
             }
         }
+    }
+
+    /**
+     * The fate of a message that is saved in no chat -- a command, the answer to a question of the
+     * setup wizard's, a secret command in the wrong place: that it came, and nothing else. A page
+     * that lost its connection puts back in the box what it sent and never heard this much of.
+     */
+    private void sendCame(WebSocketSession session, String clientId) {
+        if (clientId != null) send(session, Map.of("type", "fate", "clientId", clientId));
     }
 
     @Override

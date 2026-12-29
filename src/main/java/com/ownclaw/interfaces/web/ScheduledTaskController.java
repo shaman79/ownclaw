@@ -1,6 +1,8 @@
 package com.ownclaw.interfaces.web;
 
+import com.ownclaw.agent.AgentLoop;
 import com.ownclaw.core.ScheduledTaskService;
+import com.ownclaw.core.TaskCancellationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,9 +19,14 @@ import java.util.Map;
 public class ScheduledTaskController {
 
     private final ScheduledTaskService scheduledTaskService;
+    private final AgentLoop agentLoop;
+    private final TaskCancellationService cancellationService;
 
-    public ScheduledTaskController(ScheduledTaskService scheduledTaskService) {
+    public ScheduledTaskController(ScheduledTaskService scheduledTaskService, AgentLoop agentLoop,
+                                   TaskCancellationService cancellationService) {
         this.scheduledTaskService = scheduledTaskService;
+        this.agentLoop = agentLoop;
+        this.cancellationService = cancellationService;
     }
 
     /**
@@ -32,6 +39,31 @@ public class ScheduledTaskController {
         String userId = (String) request.getAttribute("userId");
         List<Map<String, Object>> tasks = scheduledTaskService.listTasks(userId, status);
         return ResponseEntity.ok(Map.of("tasks", tasks));
+    }
+
+    /**
+     * The current user's tasks running now that were asked in no chat turn: a scheduled run, /bg.
+     * GET /api/scheduled-tasks/running
+     */
+    @GetMapping("/running")
+    public ResponseEntity<?> listRunning(HttpServletRequest request) {
+        String userId = (String) request.getAttribute("userId");
+        return ResponseEntity.ok(Map.of("tasks", agentLoop.outsideChats(userId)));
+    }
+
+    /**
+     * Stop one of them, by the id of its run; what is not in that list is not found.
+     * PUT /api/scheduled-tasks/running/{runId}/stop
+     */
+    @PutMapping("/running/{runId}/stop")
+    public ResponseEntity<?> stopRunning(HttpServletRequest request,
+                                         @PathVariable String runId) {
+        String userId = (String) request.getAttribute("userId");
+        if (agentLoop.outsideChats(userId).stream().noneMatch(t -> t.taskId().equals(runId))) {
+            return ResponseEntity.notFound().build();
+        }
+        cancellationService.request(userId, runId, "you pressed Stop on the Scheduled Tasks page");
+        return ResponseEntity.ok(Map.of("stopping", true, "taskId", runId));
     }
 
     /**

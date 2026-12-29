@@ -58,7 +58,8 @@ class LocalLaneTurnsTest {
         assertEquals("A", lane.owner());
         var bWork = localWork(b);
         nothingRuns();
-        assertEquals(List.of("B: " + LocalLane.WAITING), told, "B's page is told why it waits");
+        assertEquals(List.of("B: Waiting for the local model: your task \"work A\" is using it, and it works on "
+                + "one task at a time."), told, "B's page is told why it waits");
         assertEquals("again", lane.foreground(a, () -> "again"), "A's later calls do not wait: it has the lane");
         lane.release("A");
         assertEquals("B", ran.poll(5, TimeUnit.SECONDS));
@@ -66,6 +67,26 @@ class LocalLaneTurnsTest {
         assertEquals("B", lane.owner(), "B keeps it until it ends, too");
         lane.release("B");
         assertNull(lane.owner());
+    }
+
+    @Test
+    @DisplayName("a waiting task is told which task has the local model, again when another takes it first -- and of another user's, no more than that there is one")
+    void onlyTheUsersOwnTaskIsNamed() throws Exception {
+        lane.foreground(new AgentContext("u2", "theirs", "a private matter of u2"), () -> null);
+        var last = localWork(task("last", true));
+        Thread.sleep(100);
+        var first = localWork(task("first", false));   // attended: it goes before
+        Thread.sleep(100);
+        String another = ": Waiting for the local model: another task is using it, and it works on one task at a time.";
+        assertEquals(List.of("last" + another, "first" + another), told);
+        lane.release("theirs");
+        first.get(5, TimeUnit.SECONDS);
+        while (told.size() < 3) Thread.sleep(20);
+        assertEquals("last" + another.replace("another task", "your task \"work first\""), told.get(2));
+        lane.release("first");
+        last.get(5, TimeUnit.SECONDS);
+        lane.release("last");
+        assertEquals(3, told.size(), told.toString());
     }
 
     @Test

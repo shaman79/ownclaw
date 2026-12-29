@@ -40,7 +40,7 @@ import java.util.function.Supplier;
 final class LocalLane {
 
     /** The task that has the lane, or null; guarded by this. */
-    private String owner;
+    private AgentContext owner;
     /** The tasks waiting for it, in the order they take it; guarded by this. */
     private final List<Waiting> waiting = new ArrayList<>();
     /** Foreground work under way; guarded by this. */
@@ -59,13 +59,16 @@ final class LocalLane {
     private boolean backgroundYields;
     /** Each task's background work, in order, on a thread of the task's own; guarded by this. */
     private final Map<String, ExecutorService> backgrounds = new HashMap<>();
-    /** Told when a task begins to wait for the lane, with the task: its page is told why it waits. */
+    /**
+     * Told when a task begins to wait for the lane, and again when another task takes it first,
+     * with the task: its page is told why it waits.
+     */
     private final BiConsumer<AgentContext, String> waits;
 
     private record Waiting(String taskId, boolean attended) {}
 
-    /** What a task waiting for the lane is told. */
-    static final String WAITING = "Waiting for the local model: another task is using it, and it works on "
+    /** What a task waiting for the lane is told, but for the task that has it. */
+    private static final String WAITING = "Waiting for the local model: %s is using it, and it works on "
             + "one task at a time.";
 
     LocalLane() {
@@ -120,9 +123,9 @@ final class LocalLane {
         String id = task.taskId();
         var me = new Waiting(id, !task.isUnattended());
         synchronized (this) {
-            if (id.equals(owner)) return;
+            if (has(id)) return;
             if (owner == null && waiting.isEmpty()) {
-                claim(id);
+                claim(task);
                 return;
             }
             int at = waiting.size();
@@ -131,7 +134,6 @@ final class LocalLane {
             }
             waiting.add(at, me);
         }
-        waits.accept(task, WAITING);
         LlmProgress hook = task.progress();
         // A call under way for the task's watchdog and Stop: woken by the cancel, it asks again.
         hook.calling(() -> {
@@ -140,17 +142,28 @@ final class LocalLane {
             }
         });
         try {
-            synchronized (this) {
-                while (owner != null || waiting.get(0) != me) {
-                    if (task.isCancelled()) {
-                        waiting.remove(me);
-                        notifyAll();
-                        throw new TaskCancellationService.TaskCancelledException(id);
+            AgentContext told = null;
+            for (;;) {
+                AgentContext ahead;
+                synchronized (this) {
+                    while (owner == told || owner == null) {
+                        if (owner == null && waiting.get(0) == me) {
+                            waiting.remove(0);
+                            claim(task);
+                            return;
+                        }
+                        if (task.isCancelled()) {
+                            waiting.remove(me);
+                            notifyAll();
+                            throw new TaskCancellationService.TaskCancelledException(id);
+                        }
+                        wait(1_000);
                     }
-                    wait(1_000);
+                    ahead = owner;
                 }
-                waiting.remove(0);
-                claim(id);
+                // Not under this: it is sent to the task's page.
+                waits.accept(task, waitingFor(ahead, task));
+                told = ahead;
             }
         } catch (InterruptedException e) {
             synchronized (this) {
@@ -164,10 +177,21 @@ final class LocalLane {
         }
     }
 
-    /** The lane is {@code taskId}'s now; another task's background call under way is ended. Under this. */
-    private void claim(String taskId) {
-        owner = taskId;
-        if (backgroundCall != null && !taskId.equals(backgroundTask)) {
+    /** Why {@code task} waits: the task that has the lane is named to the user who asked it, and to no other. */
+    private static String waitingFor(AgentContext ahead, AgentContext task) {
+        return WAITING.formatted(ahead.userId().equals(task.userId())
+                ? "your task \"" + AgentContext.oneLine(ahead.asked()) + "\"" : "another task");
+    }
+
+    /** Whether {@code taskId} has the lane. Under this. */
+    private boolean has(String taskId) {
+        return owner != null && owner.taskId().equals(taskId);
+    }
+
+    /** The lane is {@code task}'s now; another task's background call under way is ended. Under this. */
+    private void claim(AgentContext task) {
+        owner = task;
+        if (backgroundCall != null && !task.taskId().equals(backgroundTask)) {
             preempted = true;
             // A cancel only marks the call ended and takes no lock: run here, under this.
             backgroundCall.run();
@@ -180,7 +204,7 @@ final class LocalLane {
      */
     synchronized void release(String taskId) {
         if (taskId == null) return;
-        if (taskId.equals(owner)) owner = null;
+        if (has(taskId)) owner = null;
         waiting.removeIf(w -> w.taskId().equals(taskId));
         // What it queued and has not begun ends at once: its task is over (TaskChat#close).
         ExecutorService done = backgrounds.remove(taskId);
@@ -190,7 +214,7 @@ final class LocalLane {
 
     /** The task that has the lane, or null. */
     synchronized String owner() {
-        return owner;
+        return owner == null ? null : owner.taskId();
     }
 
     /**
@@ -207,7 +231,7 @@ final class LocalLane {
 
     /** Whether a background call of {@code taskId} has to wait or end: foreground work, or another task's lane. Under this. */
     private boolean blocked(String taskId) {
-        return foreground > 0 || owner != null && !owner.equals(taskId);
+        return foreground > 0 || owner != null && !has(taskId);
     }
 
     /**

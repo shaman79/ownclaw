@@ -498,8 +498,13 @@
         .progress-head > .msg-time::before { content: ' \00B7\00A0' }
 
         /*  Connection banner  */
+        /* At the top of the pane however far the chat is scrolled: it says why a message was not
+           sent, and drawn above the oldest row alone it was out of view in any longer chat. */
         #conn-banner {
             display: none;
+            position: sticky;
+            top: 0;
+            z-index: 1;
             align-items: center;
             gap: 8px;
             padding: 9px 14px;
@@ -566,6 +571,10 @@
             font-size: 13px;
             color: var(--text-2);
             font-weight: 500;
+            /* Whole, and scrolled within when it is long: it can name a task by its whole request. */
+            max-height: 6em;
+            overflow-y: auto;
+            overflow-wrap: anywhere;
         }
         #activity-tokens {
             font-size: 11px;
@@ -1882,6 +1891,8 @@
         .task-action-btn.danger:hover { color: var(--red); border-color: rgba(248,113,113,.3) }
         .task-action-btn.success:hover { color: var(--green); border-color: rgba(52,211,153,.3) }
         .task-action-btn:disabled { opacity: .4; cursor: not-allowed }
+        .task-action-btn.stop { width: auto; padding: 0 12px }
+        .tasks-running { margin-bottom: 20px }
 
         /*  Task card status badge  */
         .task-status-badge {
@@ -2716,6 +2727,18 @@
                phone the button is its icon, as theirs are, and says what it does on a long press. */
             #logout-btn { padding: 6px 10px }
             #logout-btn .logout-label { display: none }
+            /* A task's name, under its badges and buttons: beside them it was 0px wide. */
+            .active-task-card-header { flex-wrap: wrap }
+            .active-task-card-header .task-card-actions { margin-left: auto }
+            .active-task-desc { order: 1; flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere }
+        }
+
+        /* Without a mouse to point with, what shows on hover is always there, beside the name. */
+        @media (hover: none) {
+            .session-actions, .skill-card-actions { display: flex }
+            .session-action-btn { width: 32px; height: 32px }
+            .session-title, .session-item.pinned .session-title, .session-preview { padding-right: 68px }
+            .skill-card-name { padding-right: 64px }
         }
 
     </style>
@@ -3005,6 +3028,8 @@
     var ws;
     var lastMsgSender = null;
     var heartbeatTimer = null;
+    /** Whether anything has come from the server since the last ping (beat). */
+    var heard = true;
     var thinkingSafetyTimer = null;
     /** How long the page hears nothing of a running task before it asks whether it still runs. */
     var THINKING_SAFETY_MS = 900000;
@@ -3114,19 +3139,14 @@
 
     //  Session management
     /**
-     * Bring the chat view back without reloading history.
-     *
-     * A question from a skill, or any message, that arrives while Settings, Skills or Tasks is
-     * open was appended to a #messages element that is not on screen, and the composer is hidden
-     * in those views -- so the owner saw nothing to answer and the message was then destroyed by
-     * the next clearMessages(). Deliberately does NOT reload the transcript: that is what would
-     * wipe the message we are trying to show.
+     * Bring the chat view back from Settings, Skills or Tasks, with no chat drawn in it yet: at
+     * sign-out, and while there is no connection to switch the chat over, when its history is
+     * loaded after.
      */
     function ensureChatView() {
         if (currentView === 'chat') return;
         currentView = 'chat';
         document.getElementById('input-area').style.display = '';
-        activityWrap.style.display = '';
         settingsBtn.classList.remove('active');
         skillsBtn.classList.remove('active');
         tasksBtn.classList.remove('active');
@@ -3195,14 +3215,18 @@
         var asked = authToken;   // a reply after logout or another login is dropped
         // And one for a chat left since: a slow history drawn when it came drew one chat over the
         // chat opened after it, whose name the list and the tab kept -- what was typed then was
-        // filed in a chat not on screen.
+        // filed in a chat not on screen. Nor over Settings, Skills or Tasks opened since: the chat
+        // is loaded again when it is opened.
         var load = ++historyLoads;
-        fetch('/api/chats/' + sessionId + '/messages?limit=' + HISTORY_PAGE, {
+        // Whether a lost message arrived is read from the chat's rows: all of them, as any number
+        // may have come after it.
+        var missing = lostMessages.filter(function(m) { return !m.chat || m.chat === sessionId; });
+        fetch('/api/chats/' + sessionId + '/messages' + (missing.length ? '' : '?limit=' + HISTORY_PAGE), {
             headers: { 'Authorization': 'Bearer ' + authToken }
         })
         .then(okJson)
         .then(function(data) {
-            if (authToken !== asked || load !== historyLoads) return;
+            if (authToken !== asked || load !== historyLoads || currentView !== 'chat') return;
             clearMessages();
             var msgs = data.messages || [];
             var lastTask = null;
@@ -3218,6 +3242,8 @@
             // from its top, it would ask for its earlier rows on the way.
             following = true;
             scrollPane(messagesEl.scrollHeight);
+            newestRow = msgs.length ? msgs[msgs.length - 1].id : null;
+            returnLost(missing, msgs);
             // The latest task is read from the newest page: when none of its rows names a task,
             // no task's counters are read back.
             if (lastTask) restoreTaskStats(lastTask, sessionId);
@@ -3230,7 +3256,7 @@
             // an empty chat looks like -- so a locked database or an expired token read as "this
             // conversation is gone". The loader must be removed either way, or the pane sits on
             // "Loading messages..." for ever while the global error bar auto-dismisses.
-            if (load !== historyLoads) return;   // a chat opened since is on screen
+            if (load !== historyLoads || currentView !== 'chat') return;   // a chat or view opened since is on screen
             clearMessages();
             if (!authToken) return;          // logout already cleared the pane deliberately
             var err = document.createElement('div');
@@ -3364,6 +3390,20 @@
     }
 
     /**
+     * The line a view shows while what it draws is fetched, in place of one from before. Gives back
+     * whether the reply has lost its place: another view, a chat or the login has taken the pane
+     * since, or the view was asked for again. Drawn then, it would replace what is open now.
+     */
+    function showLoading(text) {
+        messagesEl.querySelectorAll('.task-history-loading').forEach(function(l) { l.remove(); });
+        var loader = node('div', 'task-history-loading');
+        loader.appendChild(node('div', 'mini-spinner'));
+        loader.appendChild(node('span', null, text));
+        messagesEl.appendChild(loader);
+        return function() { return !messagesEl.contains(loader); };
+    }
+
+    /**
      * The list of the user's chats, the one on screen highlighted -- this tab's, not the account's
      * open chat, which is the one written in last in any tab.
      */
@@ -3401,7 +3441,7 @@
 
             item.addEventListener('click', function(e) {
                 if (e.target.closest('.session-action-btn')) return;
-                if (currentView === 'tasks' || s.id !== displayedSessionId) {
+                if (currentView !== 'chat' || s.id !== displayedSessionId) {
                     switchToSession(s.id);
                 } else {
                     // Already active chat — just reload messages
@@ -3440,10 +3480,10 @@
 
     function switchToTaskHistory() {
         currentView = 'tasks';
+        leaveShownChat();
         clearMessages();
-        // Hide chat input and activity bar when viewing tasks
+        // Hide chat input when viewing tasks
         document.getElementById('input-area').style.display = 'none';
-        document.getElementById('activity-wrap').style.display = 'none';
         tasksBtn.classList.add('active');
         settingsBtn.classList.remove('active');
         skillsBtn.classList.remove('active');
@@ -3463,9 +3503,9 @@
     function openTaskDetail(taskId, from) {
         if (!authToken || !isTaskId(taskId)) return;
         currentView = 'tasks';
+        leaveShownChat();
         clearMessages();
         document.getElementById('input-area').style.display = 'none';
-        document.getElementById('activity-wrap').style.display = 'none';
         tasksBtn.classList.add('active');
         settingsBtn.classList.remove('active');
         skillsBtn.classList.remove('active');
@@ -4082,29 +4122,25 @@
     }
 
     function loadTaskHistory() {
-        if (!authToken) return;
-        // Show loading spinner
-        var loader = document.createElement('div');
-        loader.className = 'task-history-loading';
-        loader.innerHTML = '<div class="mini-spinner"></div><span>Loading task history...</span>';
-        messagesEl.appendChild(loader);
+        // Asked again once an action on a task is done: not over what has been opened since.
+        if (!authToken || currentView !== 'tasks' || messagesEl.querySelector('.task-detail')) return;
+        var stale = showLoading('Loading task history...');
 
-        // A reply that lands after logout -- or after someone else logged in -- is dropped.
-        var asked = authToken;
-        // Fetch both tasks and run history in parallel
+        // Fetch tasks, run history and what runs now in parallel
         Promise.all([
             fetch('/api/scheduled-tasks', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson),
-            fetch('/api/scheduled-tasks/runs?limit=50', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson)
+            fetch('/api/scheduled-tasks/runs?limit=50', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson),
+            fetch('/api/scheduled-tasks/running', { headers: { 'Authorization': 'Bearer ' + authToken } }).then(okJson)
         ])
         .then(function(results) {
-            if (authToken !== asked) return;
+            if (stale()) return;
             clearMessages();
             var tasksData = results[0];
             var runsData = results[1];
-            renderTaskHistory(tasksData.tasks || [], runsData.runs || [], runsData.stats || {});
+            renderTaskHistory(tasksData.tasks || [], runsData.runs || [], runsData.stats || {}, results[2].tasks);
         })
         .catch(function(e) {
-            if (authToken !== asked) return;
+            if (stale()) return;
             clearMessages();
             console.error('Failed to load task history:', e);
             var errDiv = document.createElement('div');
@@ -4114,12 +4150,21 @@
         });
     }
 
-    function renderTaskHistory(tasks, runs, stats) {
+    function renderTaskHistory(tasks, runs, stats, running) {
         var container = document.createElement('div');
         container.className = 'task-history';
 
         // ── Header ──
         container.innerHTML = '<div class="task-history-header"><h2>\uD83D\uDCCB Scheduled Tasks</h2></div>';
+
+        // ── What runs now ──
+        running = running.filter(function(t) { return !endedTasks[t.taskId]; });
+        if (running.length > 0) {
+            var runningNow = node('div', 'tasks-running');
+            runningNow.appendChild(node('div', 'task-section-title', 'Running Now'));
+            running.forEach(function(t) { runningNow.appendChild(buildRunningCard(t)); });
+            container.appendChild(runningNow);
+        }
 
         // ── Stats cards ──
         var statsDiv = document.createElement('div');
@@ -4199,6 +4244,45 @@
 
         messagesEl.insertBefore(container, thinkingEl);
         scrollBottom();
+    }
+
+    /**
+     * A task running now that was asked in no chat -- a scheduled run, /bg -- with a Stop of its
+     * own: no chat's reaches it.
+     */
+    function buildRunningCard(t) {
+        var card = node('div', 'active-task-card');
+        card.dataset.runId = t.taskId;
+        var header = node('div', 'active-task-card-header');
+        header.appendChild(node('span', 'task-status-badge running', t.stopping ? 'stopping' : 'running'));
+        var asked = node('span', 'active-task-desc', t.asked);
+        asked.title = t.asked;
+        header.appendChild(asked);
+        var actions = node('div', 'task-card-actions');
+        var stop = node('button', 'task-action-btn danger stop', 'Stop');
+        stop.type = 'button';
+        stop.disabled = t.stopping;
+        stop.addEventListener('click', function() {
+            taskAction('PUT', '/api/scheduled-tasks/running/' + encodeURIComponent(t.taskId) + '/stop');
+        });
+        actions.appendChild(stop);
+        header.appendChild(actions);
+        card.appendChild(header);
+        card.appendChild(node('div', 'active-task-meta', 'Running for ' + formatDuration(Math.max(0, Date.now() - t.startedAt))));
+        return card;
+    }
+
+    /** The tasks that ended while this page was open: a list read just before one did still names it. */
+    var endedTasks = {};
+
+    /** A task has ended: its card, when the page shows what runs now, goes. */
+    function removeRunningCard(taskId) {
+        endedTasks[taskId] = true;
+        var card = messagesEl.querySelector('.tasks-running [data-run-id="' + CSS.escape(taskId) + '"]');
+        if (!card) return;
+        var runningNow = card.parentNode;
+        card.remove();
+        if (!runningNow.querySelector('.active-task-card')) runningNow.remove();
     }
 
     function buildTaskCard(t) {
@@ -4297,11 +4381,11 @@
                 if (action === 'edit') {
                     showEditTaskModal(t);
                 } else if (action === 'delete') {
-                    if (confirm('Permanently delete task #' + t.id + '? This also deletes its run history.')) {
+                    if (confirm('Permanently delete task #' + t.id + '? This also deletes its run history.\n\n' + t.description)) {
                         taskAction('DELETE', '/api/scheduled-tasks/' + t.id);
                     }
                 } else if (action === 'cancel') {
-                    if (confirm('Cancel task #' + t.id + '? History will be preserved.')) {
+                    if (confirm('Cancel task #' + t.id + '? History will be preserved.\n\n' + t.description)) {
                         taskAction('PUT', '/api/scheduled-tasks/' + t.id + '/cancel');
                     }
                 } else if (action === 'pause') {
@@ -4327,8 +4411,8 @@
         }
         fetch(url, opts)
         .then(function(r) {
-            if (!r.ok) throw new Error('Request failed: ' + r.status);
-            return r.json();
+            // Not found: it has ended or was deleted since the list was loaded, as the list says once loaded again.
+            if (!r.ok && r.status !== 404) throw new Error('Request failed: ' + r.status);
         })
         .then(function() {
             // Reload the task history view
@@ -4599,9 +4683,9 @@
     // ────────── Settings View ──────────
     function switchToSettings() {
         currentView = 'settings';
+        leaveShownChat();
         clearMessages();
         document.getElementById('input-area').style.display = 'none';
-        document.getElementById('activity-wrap').style.display = 'none';
         settingsBtn.classList.add('active');
         skillsBtn.classList.remove('active');
         tasksBtn.classList.remove('active');
@@ -4611,10 +4695,7 @@
 
     function loadSettings() {
         if (!authToken) return;
-        var loader = document.createElement('div');
-        loader.className = 'task-history-loading';
-        loader.innerHTML = '<div class="mini-spinner"></div><span>Loading settings...</span>';
-        messagesEl.appendChild(loader);
+        var stale = showLoading('Loading settings...');
 
         fetch('/api/settings', {
             headers: { 'Authorization': 'Bearer ' + authToken }
@@ -4622,10 +4703,12 @@
         // Refused to every account but the owner's: of the settings, those have their own password.
         .then(function(r) { return r.status === 403 ? null : okJson(r); })
         .then(function(data) {
+            if (stale()) return;
             clearMessages();
             if (data) renderSettings(data); else addAccounts(settingsView());
         })
         .catch(function(e) {
+            if (stale()) return;
             clearMessages();
             console.error('Failed to load settings:', e);
             addMsg('system', 'Failed to load settings: ' + e.message);
@@ -4943,7 +5026,7 @@
         .then(function() {
             showSettingsToast('Settings saved successfully', false);
             // Reload to reflect new masked keys and statuses
-            setTimeout(function() { loadSettings(); }, 600);
+            setTimeout(function() { if (btn.isConnected) loadSettings(); }, 600);
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -5112,9 +5195,9 @@
     // ────────── Skills View ──────────
     function switchToSkills() {
         currentView = 'skills';
+        leaveShownChat();
         clearMessages();
         document.getElementById('input-area').style.display = 'none';
-        document.getElementById('activity-wrap').style.display = 'none';
         skillsBtn.classList.add('active');
         settingsBtn.classList.remove('active');
         tasksBtn.classList.remove('active');
@@ -5124,20 +5207,19 @@
 
     function loadSkills() {
         if (!authToken) return;
-        var loader = document.createElement('div');
-        loader.className = 'task-history-loading';
-        loader.innerHTML = '<div class="mini-spinner"></div><span>Loading skills...</span>';
-        messagesEl.appendChild(loader);
+        var stale = showLoading('Loading skills...');
 
         fetch('/api/skills', {
             headers: { 'Authorization': 'Bearer ' + authToken }
         })
         .then(okJson)
         .then(function(data) {
+            if (stale()) return;
             clearMessages();
             renderSkillsList(data.skills || []);
         })
         .catch(function(e) {
+            if (stale()) return;
             clearMessages();
             console.error('Failed to load skills:', e);
             showSettingsToast('Failed to load skills: ' + e.message, true);
@@ -5279,7 +5361,7 @@
             .then(okJson)
             .then(function(data) {
                 showSettingsToast(data.message || 'Skills reloaded', false);
-                loadSkills();
+                if (btn.isConnected) loadSkills();
             })
             .catch(function(e) {
                 showSettingsToast('Reload failed: ' + e.message, true);
@@ -5292,10 +5374,7 @@
     function loadSkillDetail(name) {
         if (!authToken) return;
         clearMessages();
-        var loader = document.createElement('div');
-        loader.className = 'task-history-loading';
-        loader.innerHTML = '<div class="mini-spinner"></div><span>Loading skill...</span>';
-        messagesEl.appendChild(loader);
+        var stale = showLoading('Loading skill...');
 
         fetch('/api/skills/' + encodeURIComponent(name), {
             headers: { 'Authorization': 'Bearer ' + authToken }
@@ -5305,10 +5384,12 @@
             return r.json();
         })
         .then(function(data) {
+            if (stale()) return;
             clearMessages();
             renderSkillDetail(data);
         })
         .catch(function(e) {
+            if (stale()) return;
             clearMessages();
             showSettingsToast('Failed to load skill: ' + e.message, true);
             loadSkills();
@@ -5533,7 +5614,7 @@
         .then(function(data) {
             showSettingsToast(data.message || 'Skill saved', false);
             // Reload detail to reflect changes
-            setTimeout(function() { loadSkillDetail(originalSkill.name); }, 600);
+            setTimeout(function() { if (btn.isConnected) loadSkillDetail(originalSkill.name); }, 600);
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -5544,6 +5625,7 @@
 
     function deleteSkill(name) {
         if (!authToken) return;
+        var view = messagesEl.querySelector('.skills-view');   // the list, or the skill's own page
         fetch('/api/skills/' + encodeURIComponent(name), {
             method: 'DELETE',
             headers: { 'Authorization': 'Bearer ' + authToken }
@@ -5554,7 +5636,7 @@
         })
         .then(function(data) {
             showSettingsToast(data.message || 'Skill deleted', false);
-            loadSkills();
+            if (view.isConnected) loadSkills();
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -5757,7 +5839,7 @@
             // The chat is still there, so put it back on screen. Without this the pane stayed
             // empty after a failed delete of the chat being read -- the conversation looked
             // destroyed by an operation that had in fact failed.
-            if (wasActive) loadSessionMessages(sessionId);
+            if (wasActive && currentView === 'chat') loadSessionMessages(sessionId);
         });
     }
 
@@ -5975,7 +6057,7 @@
         fetch('/api/tasks/' + taskId, { headers: { 'Authorization': 'Bearer ' + authToken } })
         .then(okJson)
         .then(function(t) {
-            if (authToken !== asked || displayedSessionId !== sessionId) return;
+            if (authToken !== asked || displayedSessionId !== sessionId || currentView !== 'chat') return;
             var steps = t.steps || [], totals = t.totals || {}, outcome = t.outcome;
             var cloud = t.recorded ? tdBilled(totals) : tdSum(steps, 'cloudTokens');
             // The totals carry the cloud's tokens kind by kind and its cost, under the names a
@@ -6262,7 +6344,8 @@
         displayedSessionId = null;
         workingChats = {};
         keptStates = {};
-        sentFrom = {};
+        unanswered = {};
+        lostMessages = [];
         activeTaskId = null;
         steeredChatId = null;
         hideElsewhere(null);
@@ -6315,6 +6398,13 @@
     }
     function hideConnBanner() { connBanner.classList.remove('visible'); }
 
+    var UPLOADING = 'Still uploading — send again in a moment.';
+
+    /** An upload has ended, or its chip is gone: with the last one goes the notice that a message waits for it. */
+    function uploadEnded() {
+        if (connText.textContent === UPLOADING && !fileChips.querySelector('.file-chip.uploading')) hideConnBanner();
+    }
+
     /** The run of the server this page was loaded from (session_info's version). */
     var serverVersion = null;
 
@@ -6335,7 +6425,8 @@
             bar = document.createElement('div');
             bar.id = 'elsewhere-banner';
             bar.setAttribute('role', 'status');
-            bar.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:1000;'
+            // Under the connection banner, which the loss of a connection shows with it.
+            bar.style.cssText = 'position:fixed;top:124px;left:50%;transform:translateX(-50%);z-index:1000;'
                     + 'background:var(--surface);border:1px solid var(--border-mid);border-radius:8px;'
                     + 'padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:13px';
             var line = document.createElement('span');
@@ -6387,14 +6478,43 @@
     //  WebSocket 
     function startHeartbeat() {
         stopHeartbeat();
-        heartbeatTimer = setInterval(function() {
-            try { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping', sessionId: displayedSessionId })); }
-            catch(e) {}
-        }, 25000);
+        heard = true;
+        heartbeatTimer = setInterval(beat, 25000);
     }
     function stopHeartbeat() {
         if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     }
+
+    /**
+     * Ping the server, which answers each one -- or, when nothing at all has come since the last
+     * ping, give the connection up for dead and connect again. A line that goes without a word -- a
+     * laptop's sleep, a change of network -- leaves the socket open for minutes, and what was sent
+     * into it was gone while the page said Connected.
+     */
+    function beat() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (heard) {
+            heard = false;
+            ws.send(JSON.stringify({ type: 'ping', sessionId: displayedSessionId }));
+            return;
+        }
+        // Not waited for: the browser tells of the close of a dead socket only after a while.
+        ws.onclose = ws.onmessage = null;
+        ws.close();
+        connectionClosed({ code: 1006 });
+    }
+
+    /**
+     * Back on screen, or back on a network, the line may have died meanwhile: ping at once, and give
+     * the answer the time any ping has. One already under way is left to its own time.
+     */
+    function checkLine() {
+        if (!heartbeatTimer || !heard) return;
+        startHeartbeat();
+        beat();
+    }
+    document.addEventListener('visibilitychange', function() { if (!document.hidden) checkLine(); });
+    window.addEventListener('online', checkLine);
 
     /** The pending reconnect, so logging out (or back in) can cancel it. */
     var reconnectTimer = null;
@@ -6427,21 +6547,10 @@
             reconnectAttempt = 0;
         };
 
-        ws.onclose = function(e) {
-            setConnState(false, 'Disconnected');
-            // Kept for the reconnect, whose session_info says whether the task still runs.
-            keepShownState();
-            setThinking(false);
-            stopHeartbeat();
-            if (e.code === 1008) { refused(); return; }
-            reconnectAttempt++;
-            var delay = Math.min(3000 * reconnectAttempt, 30000);
-            setConnState(false, 'Reconnecting...');
-            showConnBanner(reconnectAttempt === 1 ? 'Disconnected - reconnecting...' : 'Reconnecting... attempt ' + reconnectAttempt);
-            reconnectTimer = setTimeout(connect, delay);
-        };
+        ws.onclose = connectionClosed;
 
         ws.onmessage = function(e) {
+            heard = true;
             try {
                 var data = JSON.parse(e.data);
                 var type    = data.type    || 'response';
@@ -6479,12 +6588,17 @@
                     // on: a reload during a long local call used to show only that a task was
                     // running, until the call ended.
                     // Of the chat on screen alone: tasks of other chats are theirs, marked in the list.
+                    // Not over Settings, Skills or Tasks: kept until the chat is opened.
                     if (data.taskRunning) {
-                        resumeShownChat();
-                        if (data.doing) showStatus(data.doing);
-                        else showActivity('Working — reconnected to a task already running', null);
+                        if (currentView === 'chat') {
+                            resumeShownChat();
+                            if (data.doing) showStatus(data.doing);
+                            else showActivity('Working — reconnected to a task already running', null);
+                        }
                     } else {
                         delete keptStates[displayedSessionId];
+                        // Ended while this page was away: its strip would go on spinning.
+                        if (!activitySpinner.classList.contains('done')) resetActivity();
                     }
                 } else if (type === 'session_updated') {
                     // The list of chats changed: a chat was opened, created or written in, in this
@@ -6495,7 +6609,9 @@
                     refreshSessionList();
                 } else if (type === 'fate') {
                     // What became of a message this page sent: handed to the running task, or
-                    // queued. Said under its bubble, which is named by its row from now on.
+                    // queued. Said under its bubble, which is named by its row from now on. Of one
+                    // saved in no chat -- a command, an answer to the setup wizard -- the frame
+                    // says that it came, and nothing else.
                     var sentBubble = sentBubbles[data.clientId];
                     delete sentBubbles[data.clientId];
                     if (sentBubble && data.messageId) sentBubble.dataset.messageId = data.messageId;
@@ -6515,9 +6631,10 @@
                     // Filed in a chat other than the one it was sent from -- that one was deleted
                     // meanwhile, or none was on screen yet: the message is in that chat, and so
                     // is this tab from now on, unless the owner has opened another since.
-                    var sentIn = sentFrom[data.clientId];
-                    delete sentFrom[data.clientId];
-                    if (data.sessionId && data.sessionId !== displayedSessionId && sentIn === displayedSessionId
+                    var sent = unanswered[data.clientId];
+                    delete unanswered[data.clientId];
+                    if (data.messageId) answeredRows[data.messageId] = true;
+                    if (data.sessionId && data.sessionId !== displayedSessionId && sent && sent.chat === displayedSessionId
                             && currentView === 'chat' && ws && ws.readyState === 1) {
                         switchToSession(data.sessionId);
                     }
@@ -6525,10 +6642,13 @@
                     showStatus(data);
                 } else if (type === 'input_request') {
                     // A question in another chat: that chat's task waits there, and this one's
-                    // working state is not touched. Marked, and said, as an answer there is.
+                    // working state is not touched. Marked, and said, as an answer there is -- and so
+                    // is any while Settings, Skills or Tasks is open: it closed the view, and what was
+                    // being edited there was gone. It is drawn when its chat is opened.
                     markWorking(data.sessionId, false);
-                    if (data.sessionId && data.sessionId !== displayedSessionId) {
-                        showElsewhere('A question arrived in another chat.', data.sessionId);
+                    if (data.sessionId && (currentView !== 'chat' || data.sessionId !== displayedSessionId)) {
+                        showElsewhere(currentView === 'chat' ? 'A question arrived in another chat.' : 'A question arrived.',
+                                data.sessionId);
                         markUnread(data.sessionId);
                         return;
                     }
@@ -6539,9 +6659,9 @@
                     // waiting on the user, which reads as "still working, do not touch it".
                     setThinking(false);
                     doneActivity();
-                    ensureChatView();   // unanswerable, then deleted, if Settings is open
                     addChoices(addMsg('input_request', content, data.taskId, null, data.timestamp), data.choices);
-                    try { inputEl.focus(); } catch (e) {}
+                    // To answer in, unless another field is being typed in.
+                    if (!document.activeElement.matches('input, textarea, select')) inputEl.focus();
                 } else if (type === 'debug') {
                     // In the chat of the task it is about.
                     if (!data.sessionId || data.sessionId === displayedSessionId) addMsg('debug', content);
@@ -6607,10 +6727,12 @@
                     // follow-up in a third place. Say it arrived instead of rendering it into
                     // the wrong transcript, and do not drop it silently: the owner waited
                     // minutes for it.
-                    // Another chat's while no chat is on screen yet, after New Chat, as well.
-                    if (data.sessionId && data.sessionId !== displayedSessionId) {
+                    // Another chat's while no chat is on screen yet, after New Chat, as well -- and
+                    // any chat's while Settings, Skills or Tasks is, where it was drawn into the page.
+                    if (data.sessionId && (currentView !== 'chat' || data.sessionId !== displayedSessionId)) {
                         // That chat's task has ended; the one on screen goes on.
-                        showElsewhere('An answer arrived in another chat.', data.sessionId);
+                        showElsewhere(currentView === 'chat' ? 'An answer arrived in another chat.' : 'An answer arrived.',
+                                data.sessionId);
                         if (type === 'response') markWorking(data.sessionId, false);
                         markUnread(data.sessionId);
                         return;
@@ -6638,22 +6760,40 @@
         };
     }
 
+    /** The connection is gone -- closed, or given up for dead (beat): say so, and connect again. */
+    function connectionClosed(e) {
+        setConnState(false, 'Disconnected');
+        // Kept for the reconnect, whose session_info says whether the task still runs.
+        keepShownState();
+        setThinking(false);
+        stopHeartbeat();
+        if (e.code === 1008) { refused(); return; }
+        loseUnanswered();
+        reconnectAttempt++;
+        var delay = Math.min(3000 * reconnectAttempt, 30000);
+        setConnState(false, 'Reconnecting...');
+        showConnBanner(reconnectAttempt === 1 ? 'Disconnected - reconnecting...' : 'Reconnecting... attempt ' + reconnectAttempt);
+        reconnectTimer = setTimeout(connect, delay);
+    }
+
     /**
      * A task's status: a frame of its own, or what a session_info says the running task is doing
      * now (its "doing").
      */
     function showStatus(data) {
         var content = data.content || '';
+        var sub = data.status || '';
+        var ending = sub === 'completed' || sub === 'failed' || sub === 'need_input';
+        if (ending && data.taskId) removeRunningCard(data.taskId);
         // Unattended work -- a scheduled run, /bg -- is shown apart: its statuses
         // filled the activity strip of whatever chat was open, and started its spinner.
         if (data.data && data.data.background) { showBackgroundStatus(data, content); return; }
-        var sub = data.status || '';
         // A status of a task in another chat marks that chat in the list, and the chat on screen
         // is left alone: tasks of different chats run side by side. One that names no chat is of
         // no chat's task, and shown as it always was.
-        var ending = sub === 'completed' || sub === 'failed' || sub === 'need_input';
         if (data.sessionId) markWorking(data.sessionId, !ending);
         if (data.sessionId && data.sessionId !== displayedSessionId) return;
+        if (currentView !== 'chat') return;   // nor is the strip opened over Settings, Skills or Tasks
         var detail = data.data && data.data.category ? data.data : null;
         // Claim this window's working state for the first task we hear from. A task
         // that was queued behind the one whose trace is shown starts a trace of its own.
@@ -6724,7 +6864,10 @@
                 steered: steeredChatId === displayedSessionId ? steeredOptions : null };
     }
 
-    /** The chat on screen is left for another: its working state is kept, and goes from the screen. */
+    /**
+     * The chat on screen is left for another, or for Settings, Skills or Tasks: its working state is
+     * kept, and goes from the screen.
+     */
     function leaveShownChat() {
         keepShownState();
         setThinking(false);
@@ -7509,7 +7652,8 @@
             var shown = chips.some(function(c) { return c.isConnected; });
             chips.forEach(function(c) { c.remove(); });
             if (shown) addMsg('system', 'Upload failed: ' + mdLiteral(err.message));
-        });
+        })
+        .then(uploadEnded);
     }
 
     /**
@@ -7606,6 +7750,7 @@
         removeBtn.addEventListener('click', function() {
             pendingFiles = pendingFiles.filter(function(f) { return f.chip !== chip; });
             chip.remove();
+            uploadEnded();
         });
         chip.appendChild(removeBtn);
 
@@ -7719,7 +7864,8 @@
             pendingFiles = pendingFiles.filter(function(f) { return f.chip !== chip; });
             chip.remove();
             addMsg('system', 'Could not switch who sees a file, so it was taken off this message. Attach it again.');
-        });
+        })
+        .then(uploadEnded);
     }
 
     /** Whether a message sent now runs on the local model only: Free, chosen next to Send or the default. */
@@ -7822,11 +7968,70 @@
     var sentBubbles = {};
     var sentCount = 0;
     /**
-     * The chat on screen when each message was sent, by its name, until its fate frame: a fate
-     * naming another chat takes this tab there only while the chat it was sent from is still the
-     * one on screen -- not after the owner has opened another meanwhile.
+     * What this page sent, by its name, until its fate frame says it came: its text, its files, the
+     * chat on screen then and the newest row that chat had (newestRow). A fate naming another chat
+     * takes this tab there only while the chat it was sent from is still the one on screen -- not
+     * after the owner has opened another meanwhile. In this page's memory only: it can hold a secret.
      */
-    var sentFrom = {};
+    var unanswered = {};
+
+    /**
+     * What was unanswered when its connection was lost: whether it came is not known until its
+     * chat's rows are read again (returnLost).
+     */
+    var lostMessages = [];
+
+    /** The newest row of the chat on screen when its history was last drawn, or null. */
+    var newestRow = null;
+
+    /** The rows this page's own messages were saved as, as their fates named them. */
+    var answeredRows = {};
+
+    /** The connection is gone: what it left unanswered is lost, until its chat's rows say it came. */
+    function loseUnanswered() {
+        Object.keys(unanswered).forEach(function(id) {
+            var m = unanswered[id];
+            lostMessages.push(m);
+            // The chat on screen is drawn again on the reconnect; one left since says it here.
+            if (m.chat && (currentView !== 'chat' || m.chat !== displayedSessionId)) {
+                showElsewhere('A message you sent is not known to have arrived.', m.chat);
+                markUnread(m.chat);
+            }
+        });
+        unanswered = {};
+    }
+
+    /**
+     * Put back in the box the lost messages the rows of their chat, just drawn, do not hold, before
+     * what has been typed since, and say so. Never sent again by the page: a message may have
+     * come, and then its task runs.
+     */
+    function returnLost(missing, rows) {
+        if (!missing.length) return;
+        lostMessages = lostMessages.filter(function(m) { return missing.indexOf(m) < 0; });
+        var taken = Object.assign({}, answeredRows);
+        var back = missing.filter(function(m) {
+            // Saved after the rows the chat had when it was sent, as a message of its own: an
+            // earlier one can say the same. "/queue ..." is saved without the command.
+            var text = m.text.replace(/^\/queue\s+/i, '');
+            var from = rows.findIndex(function(r) { return r.id === m.after; }) + 1;
+            var saved = rows.slice(from).find(function(r) {
+                return r.role === 'user' && r.content === text && !taken[r.id];
+            });
+            if (saved) taken[saved.id] = true;
+            return !saved;
+        });
+        if (!back.length) return;
+        inputEl.value = back.map(function(m) { return m.text; })
+                .concat(inputEl.value.trim() ? inputEl.value : []).join('\n\n');
+        inputEl.dispatchEvent(new Event('input'));
+        back.forEach(function(m) {
+            m.files.forEach(function(f) { fileChips.appendChild(f.chip); pendingFiles.push(f); });
+        });
+        refreshSeen();
+        addMsg('system', 'The connection was lost, and what you sent last is not known to have arrived. '
+                + 'It is back in the box: send it again if you still want it.');
+    }
 
     var linkBanner = document.getElementById('link-banner');
     /** The text a link put in the box, while it is there unchanged: a second link replaces it without asking. */
@@ -8079,7 +8284,7 @@
         // along with the next, unrelated one. The agent answered "which document?" now and
         // referred to a forgotten PDF an hour later.
         if (!picked && fileChips.querySelector('.file-chip.uploading')) {
-            showConnBanner('Still uploading — send again in a moment.');
+            showConnBanner(UPLOADING);
             return;
         }
 
@@ -8096,8 +8301,7 @@
         // A slash text is drawn by the server's echo, as it read it: "/cred set KEY VALUE" comes
         // back with the value masked (CommandHandler.displayed). Drawn here it stayed as typed.
         var clientId = 'm' + (++sentCount);
-        // Of a message, which a fate answers: a command is answered as a command, never with one.
-        if (text.charAt(0) !== '/' || /^\/queue\b/i.test(text)) sentFrom[clientId] = displayedSessionId;
+        unanswered[clientId] = { text: text, files: files, chat: displayedSessionId, after: newestRow };
         var drawn = text.charAt(0) !== '/' ? addMsg('user', display) : null;
         if (drawn) sentBubbles[clientId] = drawn;
 

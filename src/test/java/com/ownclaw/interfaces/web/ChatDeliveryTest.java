@@ -553,6 +553,19 @@ class ChatDeliveryTest {
     }
 
     @Test
+    @DisplayName("what is saved in no chat -- a command, a secret command in the wrong place -- is told that it came, or the page would put it back in the box")
+    void whatIsSavedNowhereIsToldThatItCame(@TempDir Path tmp) throws Exception {
+        connect(tmp);
+        for (String text : List.of("/history", "/nosuchcommand", "store this: /cred set SMTP_PASS hunter2")) {
+            sendFromPage(text, "m1", false);
+            var fate = frames("fate").getLast();
+            assertEquals("m1", fate.path("clientId").asText(), text);
+            assertTrue(fate.path("messageId").isMissingNode() && fate.path("content").isMissingNode(), fate.toString());
+            sent.clear();
+        }
+    }
+
+    @Test
     @DisplayName("Queue asks for a task of its own; so does a typed /queue, drawn by the server's echo under the page's name")
     void queueAsksForATaskOfItsOwn(@TempDir Path tmp) throws Exception {
         connect(tmp);

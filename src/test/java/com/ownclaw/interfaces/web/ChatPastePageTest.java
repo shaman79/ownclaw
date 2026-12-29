@@ -171,7 +171,7 @@ class ChatPastePageTest {
         // No answer, or a refusal: who sees it is not known, so it goes with no message -- taken off, as its ✕ does.
         assertTrue(sw.contains("}, function() { if (!chip.isConnected || authToken !== token) return; "
                 + "pendingFiles = pendingFiles.filter(function(f) { return f.chip !== chip; }); chip.remove(); "
-                + "addMsg('system', 'Could not switch who sees a file, so it was taken off this message. Attach it again.'); });"), sw);
+                + "addMsg('system', 'Could not switch who sees a file, so it was taken off this message. Attach it again.'); }) .then(uploadEnded);"), sw);
         assertFalse(sw.contains("undecided"), "no state but private and shown: " + sw);
         String line = between("function seenLine(chip) {", "function refreshSeen()");
         assertTrue(line.contains("sw.textContent = open ? '🔒 keep private' : '☁️ let the cloud see it';"), line);
