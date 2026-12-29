@@ -69,11 +69,11 @@ public class CapturedFacts {
     /** What a keep or an undo did, in words for the owner; {@code done} when it was done. */
     public record Done(boolean done, String text) {}
 
-    /** A capture written, with when its chat row was saved. */
-    public record Saved(Capture capture, String savedAt) {}
+    /** A capture written, with the id of its chat row. */
+    public record Saved(Capture capture, String row) {}
 
     /**
-     * Saves the chat's row for a capture inside the capture's own transaction: when it was saved,
+     * Saves the chat's row for a capture inside the capture's own transaction: the row's id,
      * or null when it could not be -- then nothing of the capture is kept, so there is never a fact
      * the owner has no row to undo.
      */
@@ -403,9 +403,9 @@ public class CapturedFacts {
 
     /** The capture written and its chat row saved, or nothing at all when the row could not be. */
     private static Saved saved(Capture capture, Row row) {
-        String savedAt = row.save(capture);
-        if (savedAt == null) throw new Abort();
-        return new Saved(capture, savedAt);
+        String id = row.save(capture);
+        if (id == null) throw new Abort();
+        return new Saved(capture, id);
     }
 
     /** {@code key}, or the first of key_2, key_3 ... that no fact of {@code facts} has, written so or made plain. */

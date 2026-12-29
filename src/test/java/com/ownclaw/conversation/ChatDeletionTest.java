@@ -57,6 +57,22 @@ class ChatDeletionTest {
     }
 
     @Test
+    @DisplayName("a chat shown in Telegram is deleted, and with it what is kept of its messages there")
+    void aChatShownInTelegramIsDeleted(@TempDir Path tmp) throws Exception {
+        jdbc = MigratedDatabase.at(tmp.resolve("t.db"), MigratedDatabase.productionParameters());
+        conversations = new ConversationService(jdbc);
+        String owner = new UserRepository(jdbc).createUser("owner", 1L);
+        String chat = conversations.createSession(owner, "Chat");
+        conversations.sentToTelegram(1, 7, conversations.saveMessage(owner, chat, "assistant", "done"));
+        assertEquals("done", conversations.inTelegram(owner, 1, 7).content());
+
+        conversations.deleteSession(owner, chat);
+
+        assertNull(conversations.inTelegram(owner, 1, 7));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM telegram_messages", Integer.class));
+    }
+
+    @Test
     @DisplayName("a changed message is found by its new text; a changed command reply stays out of the index")
     void anEditKeepsTheIndexRight(@TempDir Path tmp) throws Exception {
         start(tmp);

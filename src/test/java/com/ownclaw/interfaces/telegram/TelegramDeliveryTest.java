@@ -656,6 +656,72 @@ class TelegramDeliveryTest {
         }
     }
 
+    /** The message as a reply to message {@code id} of the chat, which Telegram sends along as it shows it. */
+    private static java.util.function.Consumer<ObjectNode> replyTo(long id, long own) {
+        return message -> message.put("message_id", own).putObject("reply_to_message").put("message_id", id)
+                .put("text", "balance 48,213.07 CZK, as Telegram shows it");
+    }
+
+    @Test
+    @DisplayName("a reply to any part of a delivered result reaches the task with the result's safe text, never the private one")
+    void aReplyBringsWhatItRepliesTo(@TempDir Path tmp) throws Exception {
+        start(tmp, AgentResult.completed("the disk was full", new AgentTrajectory(), 1).withOwnerText("48,213.07 CZK"));
+        telegram.answer("getMe", FakeTelegram.Answer.ok("{\"username\":\"testbot\"}"));
+        telegram.otherwise.put("getUpdates", FakeTelegram.Answer.SILENCE);
+        bot.start();
+        receive("hello", message -> message.put("message_id", 500));   // the chat is known from now on
+        FakeTelegram.drain(bot);
+        var conversations = new ConversationService(jdbc);
+        String longPrivate = "balance 48,213.07 CZK\n".repeat(300);   // two parts
+        telegram.answer("sendMessage", FakeTelegram.Answer.ok("{\"message_id\":501}"),
+                FakeTelegram.Answer.ok("{\"message_id\":502}"), FakeTelegram.Answer.ok("{\"message_id\":504}"));
+        new com.ownclaw.core.ResultDelivery(conversations, emitter).deliver(owner,
+                () -> conversations.scheduledSession(owner), "Backup", "FAILED on srv2:\ndisk full", null, longPrivate);
+        FakeTelegram.drain(bot);
+        String open = conversations.createSession(owner, "New Chat");
+
+        receive("why? fix it", replyTo(502, 503));
+        FakeTelegram.drain(bot);
+
+        String read = "The user replies to this earlier message:\n> **Backup**\n> \n> FAILED on srv2:\n> disk full\n\nwhy? fix it";
+        assertEquals(read, queue.texts.getLast());
+        assertEquals("why? fix it", queue.ownWords.getLast(), "what is read for facts");
+        assertEquals(read, jdbc.queryForObject("SELECT content FROM conversations WHERE session_id = ? AND role = 'user'",
+                String.class, open), "what the chat's later prompts read");
+        assertEquals("why? fix it", conversations.getSessionMessages(owner, open, null, null).messages().getFirst()
+                .get("content"), "what the web chat shows");
+        assertEquals(Map.of("title", "why? fix it", "preview", "why? fix it"),
+                jdbc.queryForMap("SELECT title, preview FROM chat_sessions WHERE id = ?", open));
+
+        // The bot's answer to that, and his own message before it.
+        receive("so clean it", replyTo(504, 505));
+        assertEquals("The user replies to this earlier message:\n> the disk was full\n\nso clean it", queue.texts.getLast());
+        receive("I meant this", replyTo(500, 506));
+        assertEquals("The user replies to this earlier message of their own:\n> hello\n\nI meant this", queue.texts.getLast());
+    }
+
+    @Test
+    @DisplayName("a reply to a message of no chat row is handed on all the same, and says it is not known")
+    void aReplyToWhatIsNotKnown(@TempDir Path tmp) throws Exception {
+        start(tmp, "done");
+        var conversations = new ConversationService(jdbc);
+        String unknown = "The user replies to an earlier message, which is not known here:\n\n";
+        jdbc.update("INSERT INTO users (id, display_name) VALUES ('u2', 'Guest')");
+        String theirs = conversations.createSession("u2", "Theirs");
+        conversations.sentToTelegram(ME, 601, conversations.saveMessage("u2", theirs, "assistant", "not his to read"));
+
+        receive("a command's reply", replyTo(600, 700));
+        receive("another account's", replyTo(601, 701));
+        assertEquals(List.of(unknown + "a command's reply", unknown + "another account's"), queue.texts);
+
+        conversations.deleteSession(owner, conversations.getCurrentSession(owner));
+        receive("deleted since", replyTo(700, 702));
+        assertEquals(unknown + "deleted since", queue.texts.getLast());
+
+        receive("/help", replyTo(702, 703));
+        assertEquals(3, queue.texts.size(), "a command stays one, whatever it replies to");
+    }
+
     /** Wait until the bot is in this state. */
     private void until(TelegramBotService.State state) throws Exception {
         long end = System.nanoTime() + 10_000_000_000L;

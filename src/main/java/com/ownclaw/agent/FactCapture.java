@@ -334,7 +334,8 @@ final class FactCapture {
         var data = new HashMap<String, Object>();
         data.put("sessionId", turn.sessionId());
         data.put("progress", shown.header);
-        data.put("timestamp", saved.savedAt());
+        data.put("timestamp", conversations.timestampOf(saved.row()));
+        data.put(ChatStatusEmitter.ROW, saved.row());
         data.put("ownerText", shown.ownerText);
         String ref = saved.capture().ref();
         if (saved.capture().offered()) data.put(KEEP, keepCommand(ref));

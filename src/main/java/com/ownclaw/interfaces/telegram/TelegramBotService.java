@@ -384,13 +384,20 @@ public class TelegramBotService {
             return;
         }
 
-        // Persist user message for conversation history
+        // A reply is handed on with what it replies to in front of his words.
+        JsonNode original = message.path("reply_to_message");
+        boolean reply = !forwarded && original.isObject();
+        if (reply) text = repliedTo(userId, chatId, original.path("message_id").asLong()) + "\n\n" + written;
+
+        // Persist user message for conversation history: as the task reads it, so the chat's later
+        // tasks know what it was about, too. The web chat shows of a reply his own words.
         String currentSessionId = conversationService.getCurrentSession(userId);
         conversationService.autoTitleIfNeeded(userId, currentSessionId, written);
         // The row id: the task reads the chat this row was saved in, up to it, and not the row
         // itself, which is its own text (ConversationService#contextOf).
-        String currentMessageId =
-                conversationService.saveMessage(userId, currentSessionId, "user", text);
+        String currentMessageId = conversationService.saveMessage(userId, currentSessionId, "user", text,
+                List.of(), null, reply ? written : null);
+        keepRow(chatId, message.path("message_id").asLong(), currentMessageId);
 
         // To the task running in this chat when it was asked from Telegram too, whose answer comes
         // here; otherwise a task of its own (TaskQueue#send), whose answer is saved and sent here.
@@ -402,8 +409,9 @@ public class TelegramBotService {
             // Saved as the web chat saves an answer: the web chat shows it on reload, the private
             // answer included, and links it to what the task did. Saving is one half of
             // delivering it, and failing it must not also lose the other: it is still sent.
+            String row = null;
             try {
-                conversationService.saveAnswer(userId, currentSessionId, result);
+                row = conversationService.saveAnswer(userId, currentSessionId, result);
             } catch (Exception e) {
                 log.warn("Could not save the answer for {}: {}", userId, e.getMessage());
             }
@@ -411,11 +419,25 @@ public class TelegramBotService {
             // -- in his private chat (its id is his own). Asked from a group, the group gets the
             // safe text. What is stored above for later turns is the safe text either way. A
             // question comes with the answers it offers, as keys to tap.
-            sendMessage(chatId, chatId == telegramUserId ? result.shown() : result.response(), result.choices());
+            sendMessage(chatId, chatId == telegramUserId ? result.shown() : result.response(), result.choices(), row);
         }, forwarded ? null : written);
         // What became of it, in a line, when there is anything to say.
         String fate = taskQueue.send(sent, queued != null).line();
         if (fate != null) sendMessage(chatId, fate);
+    }
+
+    /**
+     * What stands in front of a reply: the message it replies to, each of its lines quoted, as its row
+     * holds it for every later prompt -- the cloud-safe text, never the private one Telegram shows
+     * and sends along. A reply used to reach the task as his words alone: "why? fix it". A message
+     * with no row is not known: a command's reply, an answer to the setup wizard, one whose chat
+     * was deleted.
+     */
+    private String repliedTo(String userId, long chatId, long telegramMessageId) {
+        var row = conversationService.inTelegram(userId, chatId, telegramMessageId);
+        if (row == null) return "The user replies to an earlier message, which is not known here:";
+        return "The user replies to this earlier message" + (row.role().equals("user") ? " of their own" : "") + ":\n"
+                + row.content().lines().map(line -> "> " + line).collect(Collectors.joining("\n"));
     }
 
     /**
@@ -456,8 +478,9 @@ public class TelegramBotService {
                 // its text as his own message, read as one he typed. It came as text alone, to
                 // be typed out.
                 List<String> choices = ResultDelivery.choicesOf(msg);
-                if (choices.isEmpty()) sendMessage(target, statusText(msg));
-                else sendMessage(target, statusText(msg), choices);
+                String row = msg.data() != null && msg.data().get(ChatStatusEmitter.ROW) instanceof String r ? r : null;
+                if (choices.isEmpty()) outbox.execute(() -> deliver(target, statusText(msg), null, null, row));
+                else sendMessage(target, statusText(msg), choices, row);
             }
         });
     }
@@ -625,11 +648,13 @@ public class TelegramBotService {
      * deploy is. A delivered result is sent here only when it offers something ({@link #subscribe}):
      * one that offers nothing leaves the keys under the box as they are, for a question still
      * waiting there.
+     *
+     * @param row the row of the chat the text is, or null when it could not be saved
      */
-    private void sendMessage(long chatId, String text, List<String> choices) {
+    private void sendMessage(long chatId, String text, List<String> choices, String row) {
         outbox.execute(() -> {
-            if (choices.isEmpty()) deliver(chatId, text, NO_KEYS, null);
-            else deliver(chatId, text, null, keys(choices));
+            if (choices.isEmpty()) deliver(chatId, text, NO_KEYS, null, row);
+            else deliver(chatId, text, null, keys(choices), row);
         });
     }
 
@@ -652,7 +677,7 @@ public class TelegramBotService {
      * of it.
      */
     private void deliver(long chatId, String text) {
-        deliver(chatId, text, null, null);
+        deliver(chatId, text, null, null, null);
     }
 
     /**
@@ -661,30 +686,46 @@ public class TelegramBotService {
      *              goes with that part in place of {@code first}. A part Telegram refuses with its
      *              markup (400) is sent again without it: a question arrives, to be answered by
      *              typing.
+     * @param row   the row of a chat the text is, or null: kept with each part Telegram took, for a
+     *              reply to it
      */
-    private void deliver(long chatId, String text, Map<String, Object> first, Map<String, Object> last) {
+    private void deliver(long chatId, String text, Map<String, Object> first, Map<String, Object> last, String row) {
         List<String> parts = telegramParts(text, TELEGRAM_MAX_CHARS);
         List<String> html = html(parts);
         boolean asHtml = html != null;
         for (int i = 0; i < parts.size(); i++) {
             Map<String, Object> with = i == parts.size() - 1 && last != null ? last : i == 0 ? first : null;
-            int status = send(chatId, asHtml ? html.get(i) : parts.get(i), asHtml, with);
-            if (status == 400 && asHtml) {
+            Sent sent = send(chatId, asHtml ? html.get(i) : parts.get(i), asHtml, with);
+            if (sent.status() == 400 && asHtml) {
                 log.warn("Telegram refused part {} of {} for chat {} as HTML (HTTP 400); sending it as written",
                         i + 1, parts.size(), chatId);
-                status = send(chatId, parts.get(i), false, with);
+                sent = send(chatId, parts.get(i), false, with);
             }
-            if (status == 400 && with != null) {
+            if (sent.status() == 400 && with != null) {
                 log.warn("Telegram refused part {} of {} for chat {} with its keys (HTTP 400); sending it without them",
                         i + 1, parts.size(), chatId);
-                status = send(chatId, parts.get(i), false, null);
+                sent = send(chatId, parts.get(i), false, null);
             }
-            if (status / 100 == 2) continue;
-            log.warn("Telegram did not take part {} of {} for chat {}: HTTP {}", i + 1, parts.size(), chatId, status);
-            if (send(chatId, notTaken(i + 1, parts.size(), status), false) / 100 != 2) {
+            if (sent.taken()) {
+                keepRow(chatId, sent.messageId(), row);
+                continue;
+            }
+            log.warn("Telegram did not take part {} of {} for chat {}: HTTP {}", i + 1, parts.size(), chatId,
+                    sent.status());
+            if (!send(chatId, notTaken(i + 1, parts.size(), sent.status()), false, null).taken()) {
                 log.warn("Telegram did not take the notice of it either");
             }
             return;
+        }
+    }
+
+    /** Keep which row a message shows, the bot's or his. Failing it costs a reply to it what it replies to, nothing now. */
+    private void keepRow(long chatId, long messageId, String row) {
+        if (row == null || messageId == 0) return;
+        try {
+            conversationService.sentToTelegram(chatId, messageId, row);
+        } catch (RuntimeException e) {
+            log.warn("Could not keep which row a Telegram message shows: {}", e.getMessage());
         }
     }
 
@@ -716,19 +757,16 @@ public class TelegramBotService {
 
     /**
      * One sendMessage call, in Telegram's HTML when {@code html} is true and as plain text when
-     * it is not; Telegram's HTTP status, as {@link #call} gives it.
+     * it is not; what came of it, as {@link #call} gives it.
      * <p>
      * Never in Telegram's Markdown, which this text is not written in: it is the web chat's, where
      * an underscore inside a word is a letter. Telegram's takes every pair of underscores or
      * asterisks for italic or bold markers and drops them, so result 1 (smtp_send_email) arrived
      * as smtpsendemail and a network named Home_Net_5G as HomeNet5G.
+     *
+     * @param markup the message's reply_markup, or null for none
      */
-    private int send(long chatId, String text, boolean html) {
-        return send(chatId, text, html, null);
-    }
-
-    /** @param markup the message's reply_markup, or null for none */
-    private int send(long chatId, String text, boolean html, Map<String, Object> markup) {
+    private Sent send(long chatId, String text, boolean html, Map<String, Object> markup) {
         var payload = new java.util.LinkedHashMap<String, Object>();
         payload.put("chat_id", chatId);
         payload.put("text", text);
@@ -744,9 +782,9 @@ public class TelegramBotService {
      */
     private void deleteSecret(long chatId, long messageId) {
         outbox.execute(() -> {
-            int status = call("deleteMessage", Map.of("chat_id", chatId, "message_id", messageId));
-            if (status / 100 == 2) return;
-            log.warn("Telegram deleteMessage failed: HTTP {}", status);
+            Sent deleted = call("deleteMessage", Map.of("chat_id", chatId, "message_id", messageId));
+            if (deleted.taken()) return;
+            log.warn("Telegram deleteMessage failed: HTTP {}", deleted.status());
             deliver(chatId, "\u26a0\ufe0f I could not delete your message, and it holds the secret: "
                     + "delete it yourself.");
         });
@@ -755,8 +793,17 @@ public class TelegramBotService {
     /** How often a call is tried that fails on Telegram's side (5xx) or on the way to it. */
     private static final int TRIES = 3;
 
+    /** What came of a call: Telegram's HTTP status, 0 if it could not be reached, and the id of the message it sent, 0 for none. */
+    private record Sent(int status, long messageId) {
+        static final Sent NOT_REACHED = new Sent(0, 0);
+
+        boolean taken() {
+            return status / 100 == 2;
+        }
+    }
+
     /**
-     * One Bot API call: Telegram's HTTP status, or 0 if Telegram could not be reached.
+     * One Bot API call, and what came of it.
      * <p>
      * A 429 is waited out, for as long as Telegram's {@code retry_after} says, and the call made
      * again until it is taken. The parts of a long answer go out back to back, and a part
@@ -764,7 +811,7 @@ public class TelegramBotService {
      * a piece missing. A failure on Telegram's side (5xx) or on the way to it is tried again
      * after a second, then after two more; a third failure is the answer.
      */
-    private int call(String method, Map<String, Object> payload) {
+    private Sent call(String method, Map<String, Object> payload) {
         try {
             Request request = new Request.Builder()
                     .url(apiUrl(method))
@@ -778,11 +825,11 @@ public class TelegramBotService {
                     int status = response.code();
                     if (status == 429) waitSeconds = retryAfterSeconds(response);
                     else if (status >= 500 && ++failures < TRIES) waitSeconds = failures;
-                    else return status;
+                    else return new Sent(status, sentMessageId(response));
                 } catch (IOException e) {
                     if (++failures >= TRIES) {
                         log.warn("Telegram {} failed: {}", method, e.getMessage());
-                        return 0;
+                        return Sent.NOT_REACHED;
                     }
                     waitSeconds = failures;
                 }
@@ -792,9 +839,18 @@ public class TelegramBotService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("Telegram {} not sent: interrupted while waiting to send it again", method);
-            return 0;
+            return Sent.NOT_REACHED;
         } catch (Exception e) {
             log.warn("Telegram {} failed: {}", method, e.getMessage());
+            return Sent.NOT_REACHED;
+        }
+    }
+
+    /** The id Telegram gave the message a call sent; 0 for a call that sent none, or an answer that cannot be read. */
+    private long sentMessageId(Response response) {
+        try {
+            return mapper.readTree(response.body().string()).path("result").path("message_id").asLong();
+        } catch (IOException e) {
             return 0;
         }
     }

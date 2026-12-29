@@ -66,7 +66,9 @@ public class ConversationService {
      *                       preview.
      * @param privateContent what only the owner's chat shows in its place, or null. Read back by
      *                       {@link #getSessionMessages} alone, so a reader added later gets the
-     *                       safe text unless it asks for this one by name.
+     *                       safe text unless it asks for this one by name. For a message of the
+     *                       owner's, what he wrote himself where the content holds more -- what a
+     *                       reply in Telegram replies to -- and the preview is of that.
      */
     public String saveMessage(String userId, String sessionId, String role, String content,
                               List<String> attachmentIds, String taskId, String privateContent) {
@@ -88,7 +90,7 @@ public class ConversationService {
                         messageId, fileId);
             }
         }
-        touch(sessionId, role, content);
+        touch(sessionId, role, privateContent == null ? content : privateContent);
         return messageId;
     }
 
@@ -100,7 +102,7 @@ public class ConversationService {
      *
      * @param header what the row is about, as data ({@code TaskChat.Header}): kept in the row's
      *               metadata beside its task, so the page draws it again after a reload
-     * @return when it was saved ({@link #timestampOf}); null when the chat is gone, and nothing was
+     * @return the new row's id; null when the chat is gone, and nothing was saved
      */
     public String saveProgress(String userId, String sessionId, String content, String taskId,
                                String privateContent, Map<String, Object> header) {
@@ -128,7 +130,7 @@ public class ConversationService {
                 privateContent, sessionId, userId);
         if (saved == 0) return null;
         if (touch) touch(sessionId, "progress", content);
-        return timestampOf(messageId);
+        return messageId;
     }
 
     /**
@@ -168,6 +170,30 @@ public class ConversationService {
         List<String> at = jdbc.queryForList("SELECT timestamp FROM conversations WHERE id = ?",
                 String.class, messageId);
         return at.isEmpty() ? null : at.getFirst();
+    }
+
+    /**
+     * Keep that a message in Telegram shows this row, or one part of it ({@link #inTelegram}). The
+     * same chat and message again -- another bot numbers its own from the start -- is of the row
+     * given last.
+     */
+    public void sentToTelegram(long chatId, long telegramMessageId, String rowId) {
+        jdbc.update("INSERT INTO telegram_messages (chat_id, message_id, conversation_id) VALUES (?, ?, ?) "
+                        + "ON CONFLICT(chat_id, message_id) DO UPDATE SET conversation_id = excluded.conversation_id",
+                chatId, telegramMessageId, rowId);
+    }
+
+    /** The row a message in Telegram shows: whose it is ({@code user} for the owner's own), and its cloud-safe text. */
+    public record InTelegram(String role, String content) {}
+
+    /** The row a message in Telegram shows, or null when none of this user's is known for it. */
+    public InTelegram inTelegram(String userId, long chatId, long telegramMessageId) {
+        List<InTelegram> rows = jdbc.query("""
+            SELECT c.role, c.content FROM telegram_messages t JOIN conversations c ON c.id = t.conversation_id
+            WHERE t.chat_id = ? AND t.message_id = ? AND c.user_id = ?
+            """, (rs, n) -> new InTelegram(rs.getString("role"), rs.getString("content")),
+                chatId, telegramMessageId, userId);
+        return rows.isEmpty() ? null : rows.getFirst();
     }
 
     /**

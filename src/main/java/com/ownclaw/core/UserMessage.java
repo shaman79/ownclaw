@@ -14,8 +14,8 @@ import java.util.function.Consumer;
  *
  * @param sessionId     the chat it was saved in, whose running task it goes to
  * @param messageId     its user row: the message a task of its own answers
- * @param text          what the task reads: what he wrote, whole, and from Telegram the line that says
- *                      it was forwarded
+ * @param text          what the task reads: what he wrote, whole, and from Telegram, in front of it, the
+ *                      line that says it was forwarded, or what it replies to
  * @param attachmentIds the files sent with it
  * @param channel       where it came from: where a task of its own shows its progress
  * @param options       what it was sent with of the owner's defaults: from the web chat, what was

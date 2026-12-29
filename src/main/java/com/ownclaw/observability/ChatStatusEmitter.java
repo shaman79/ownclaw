@@ -53,6 +53,12 @@ public class ChatStatusEmitter {
      */
     public static final String SESSION = "sessionId";
 
+    /**
+     * The key in a status's data naming the row of its chat it shows, when it shows one: a result, or
+     * a progress message. Telegram keeps which of its messages shows which, for a reply to one.
+     */
+    public static final String ROW = "row";
+
     /** The ids of the unattended tasks running now: every status emitted for one is marked. */
     private final Set<String> background = ConcurrentHashMap.newKeySet();
 
