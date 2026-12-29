@@ -75,6 +75,7 @@ class DelegationBehaviourTest {
         public String description() { return name; }
         public Map<String, ToolParam> inputSchema() { return Map.of(); }
         public boolean hasSideEffects() { return sideEffects; }
+        public Boolean declaredSideEffects() { return sideEffects; }
         public List<String> requiredCredentials() { return creds; }
         public ToolResult execute(Map<String, Object> p, ToolExecutionContext c) {
             calls.add(new LinkedHashMap<>(p));

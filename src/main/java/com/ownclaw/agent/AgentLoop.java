@@ -1382,6 +1382,18 @@ public class AgentLoop {
                 }
             }
 
+            // === AFTER OUTSIDE TEXT ===
+            // Nobody watches this task, and it has read a web page or a mail: what holds credentials
+            // and changes things is left to what the task's own text names (OutsideText).
+            String heldBack = OutsideText.refusal(context, action.tool(), action.params(), toolRegistry);
+            if (heldBack != null) {
+                log.warn("Task {} step {}: refused '{}' -- unattended, after text from outside.", context.taskId(),
+                        step + 1, action.tool());
+                AgentResult end = stepRanNothing(context, action, "Not run: " + heldBack, null, step, nothing);
+                if (end != null) return end;
+                continue;
+            }
+
             // === CRITIQUE ===
             // skill_create, skill_manage, find_tools and the registry's tools: the other special
             // actions have no rules there (critique). A call the critic blocks runs nothing

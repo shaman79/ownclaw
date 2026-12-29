@@ -1286,6 +1286,14 @@ public class LocalExecutor {
             }
         }
 
+        // Unattended, after a web page or a mail was read: the rule the loop asks of its own steps.
+        String heldBack = OutsideText.refusal(parentContext, target.name(), action.params, toolRegistry);
+        if (heldBack != null) {
+            log.warn("Delegation {} {}: '{}' refused -- unattended, after text from outside.",
+                    byCode ? "call" : "turn", turn, target.name());
+            return "Not run: " + heldBack;
+        }
+
         // A secret the filter removed from the cloud's view, copied from its goal into a call.
         if (Redactor.holdsRemovedSecret(action.params)) {
             log.warn("Delegation turn {}: a call that writes a removed secret — refused.", turn);
