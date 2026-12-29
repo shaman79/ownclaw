@@ -6471,6 +6471,8 @@
                         }
                     } else {
                         delete keptStates[displayedSessionId];
+                        // Ended while this page was away: its strip would go on spinning.
+                        if (!activitySpinner.classList.contains('done')) resetActivity();
                     }
                 } else if (type === 'session_updated') {
                     // The list of chats changed: a chat was opened, created or written in, in this

@@ -168,6 +168,8 @@ class TabChatPageTest {
         assertTrue(newChat.contains("leaveShownChat(); clearMessages();"), newChat);
         assertTrue(page.contains("// Kept for the reconnect, whose session_info says whether the task still runs. "
                 + "keepShownState(); setThinking(false);"));
-        assertTrue(page.contains("} else { delete keptStates[displayedSessionId]; }"), "a task that ended meanwhile keeps nothing");
+        assertTrue(page.contains("} else { delete keptStates[displayedSessionId]; // Ended while this page was away: its "
+                + "strip would go on spinning. if (!activitySpinner.classList.contains('done')) resetActivity(); }"),
+                "a task that ended meanwhile keeps nothing, and spins no more");
     }
 }
