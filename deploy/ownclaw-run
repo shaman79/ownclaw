@@ -32,10 +32,14 @@ if [ "${1:-}" != --guarded ]; then
 fi
 
 # A step that fails ends it here (set -e): then the command does not run at all.
-mount --bind /root /root
+# rbind: a disk mounted below /root is there too, as it is, and not an empty folder.
+mount --rbind /root /root
 for dir in /root/.[!.]*/; do
-    [ "$dir" = /root/.ssh/ ] || mount --bind "$dir" "$dir"
+    # A link would open the folder it points to.
+    [ "$dir" = /root/.ssh/ ] || [ -L "${dir%/}" ] || mount --rbind "$dir" "$dir"
 done
 mount -o remount,bind,ro /root
 cd "$WORK"
+# A tmux of its own: the administrator's runs outside of this, and one started here is inside.
+export TMUX_TMPDIR="$WORK"
 exec bash -c "$SSH_ORIGINAL_COMMAND"
