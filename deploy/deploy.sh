@@ -72,6 +72,7 @@ LOG_DIR="${DEPLOY_DIR}/logs"
 BACKUP_DIR="${DEPLOY_DIR}/backups"
 MAX_BACKUPS=5
 MAX_DB_BACKUPS=5   # copies of the database kept: one from before each build that changed it
+MAX_NIGHTLY_BACKUPS=7   # days of nightly copies kept: the database and the skills (nightly_backup)
 HEALTH_URL="http://localhost:8080/api/health"
 BUSY_URL="http://localhost:8080/api/health/busy"
 # A first start after a build is slower than the next (cold caches, the build's JVM still
@@ -1484,37 +1485,15 @@ only_root_writes() {
     return 0
 }
 
-# A build's changes to the database are made at its first start, and rolling the JAR back does
-# not undo them. So before a JAR that changes the database is put in place -- from then on any
-# start of the service, the updater's or not, runs it -- the database is copied, and a build
-# whose copy could not be made is not deployed. Nothing here puts a copy back: that is done by
-# hand, with the JAR that goes with it (deploy/README.md). What was written between the copy and
-# the new build's first start is not in it.
-#
-# The copy is SQLite's own backup, which reads one consistent state while the service goes on
-# writing; a plain copy of a database in use can be torn. It holds what the database holds, the
-# vault's key included: made readable by its owner alone, in the backups directory, which no
-# skill can read. As root it is made as the account that owns that directory -- the service's,
-# on a hardened host -- so that root never creates, moves or deletes by a name in a directory
-# another account can write, where a name can be made a link to anything. Root's own directory
-# is written by root; reached through a link, only when nobody but root could have made the link.
-# Returns 1 when there is a database and no copy of it was made.
-backup_database() {
-    local db
-    db=$(database_path)
-    if [ ! -f "$db" ]; then
-        # A service that runs has a database: not finding it is no reason to deploy uncopied.
-        if systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
-            log "ERROR: $SERVICE_NAME is running and its database is not at $db -- it cannot be copied"
-            return 1
-        fi
-        log "No database at $db yet -- nothing to copy"
-        return 0
-    fi
-    if ! command -v python3 >/dev/null 2>&1; then
-        log "ERROR: python3 not found -- the database cannot be copied"
-        return 1
-    fi
+# Where the copies go, and as whom they are made: COPIES_DIR, and COPIES_AS to put before a command.
+# As root a copy is made as the account that owns the backups directory -- the service's, on a
+# hardened host -- so that root never creates, moves or deletes by a name in a directory another
+# account can write, where a name can be made a link to anything. Root's own directory is written
+# by root; reached through a link, only when nobody but root could have made the link.
+COPIES_DIR=""
+COPIES_AS=()
+copies_place() {
+    COPIES_AS=()
     mkdir -p -- "$BACKUP_DIR" 2>/dev/null || true
     local dir=""
     dir=$(readlink -f -- "$BACKUP_DIR" 2>/dev/null) || dir=""
@@ -1523,7 +1502,6 @@ backup_database() {
         return 1
     fi
 
-    local -a as_owner=()
     if [ "$(id -u)" -eq 0 ]; then
         local uid="" gid=""
         uid=$(stat -c %u -- "$dir" 2>/dev/null) || uid=""
@@ -1553,21 +1531,24 @@ backup_database() {
                         return 1
                         ;;
                 esac
-                as_owner=(setpriv --reuid "$uid" --regid "$gid" --clear-groups)
+                COPIES_AS=(setpriv --reuid "$uid" --regid "$gid" --clear-groups)
                 ;;
         esac
     fi
+    COPIES_DIR="$dir"
+    return 0
+}
 
-    # Named by the time in UTC, so that the names sort in the order the copies were made.
-    local ts dest part err="" rc=0
-    ts=$(date -u '+%Y%m%dT%H%M%SZ')
-    dest="$dir/ownclaw-db-${ts}.db"
-    part="$dest.partial"
+# One consistent copy of a database in use: SQLite's own backup, which reads one state while the
+# service goes on writing; a plain copy can be torn. It holds what the database holds, the vault's
+# key included: made readable by its owner alone, in the backups directory, which no skill can read.
+copy_database() {
+    local db="$1" dest="$2" part="$2.partial" err="" rc=0
     # What a copy that was killed half way left behind.
-    ${as_owner[@]+"${as_owner[@]}"} rm -f -- "$dir"/ownclaw-db-*.db.partial \
-        "$dir"/ownclaw-db-*.db.partial-journal 2>/dev/null || true
+    ${COPIES_AS[@]+"${COPIES_AS[@]}"} rm -f -- "$COPIES_DIR"/ownclaw-*.partial \
+        "$COPIES_DIR"/ownclaw-*.partial-journal 2>/dev/null || true
     # -I and the directory: python would import a sqlite3.py lying where the updater was started.
-    err=$( (umask 077; cd / && ${as_owner[@]+"${as_owner[@]}"} timeout 300 python3 -I - "$db" "$part" <<'PY'
+    err=$( (umask 077; cd / && ${COPIES_AS[@]+"${COPIES_AS[@]}"} timeout 300 python3 -I - "$db" "$part" <<'PY'
 import sqlite3, sys, urllib.parse
 src = sqlite3.connect("file:" + urllib.parse.quote(sys.argv[1]) + "?mode=ro", uri=True, timeout=60)
 dst = sqlite3.connect(sys.argv[2])
@@ -1578,21 +1559,55 @@ finally:
     src.close()
 PY
     ) 2>&1 >/dev/null ) || rc=$?
-    if [ "$rc" -eq 0 ] && [ -s "$part" ] && ${as_owner[@]+"${as_owner[@]}"} mv -fT -- "$part" "$dest"; then
-        local bytes was=""
-        bytes=$(stat -c %s -- "$dest" 2>/dev/null) || bytes=0
-        [ -f "$DEPLOYED_COMMIT_FILE" ] && { read -r was < "$DEPLOYED_COMMIT_FILE" || true; }
-        [ -f "$RESTART_PENDING_MARKER" ] && was="${was:-unknown}, staged and never started: the build running is the one before it"
-        log "Copied the database to $(basename "$dest") ($(( bytes / 1048576 )) MB) before the build that changes it; installed: ${was:-commit unknown}"
-        DB_COPY_MADE="$dest"
-        DB_COPY_AS=(${as_owner[@]+"${as_owner[@]}"})
-    else
-        ${as_owner[@]+"${as_owner[@]}"} rm -f -- "$part" "$part-journal" 2>/dev/null || true
+    if [ "$rc" -ne 0 ] || ! [ -s "$part" ] || ! ${COPIES_AS[@]+"${COPIES_AS[@]}"} mv -fT -- "$part" "$dest"; then
+        ${COPIES_AS[@]+"${COPIES_AS[@]}"} rm -f -- "$part" "$part-journal" 2>/dev/null || true
         [ "$rc" -eq 124 ] && err="it took more than 300 s"
         log "ERROR: the database could not be copied: ${err##*$'\n'}"
         return 1
     fi
+    return 0
+}
 
+megabytes() {
+    local bytes
+    bytes=$(stat -c %s -- "$1" 2>/dev/null) || bytes=0
+    echo $(( bytes / 1048576 ))
+}
+
+# A build's changes to the database are made at its first start, and rolling the JAR back does
+# not undo them. So before a JAR that changes the database is put in place -- from then on any
+# start of the service, the updater's or not, runs it -- the database is copied, and a build
+# whose copy could not be made is not deployed. Nothing here puts a copy back: that is done by
+# hand, with the JAR that goes with it (deploy/README.md). What was written between the copy and
+# the new build's first start is not in it.
+# Returns 1 when there is a database and no copy of it was made.
+backup_database() {
+    local db
+    db=$(database_path)
+    if [ ! -f "$db" ]; then
+        # A service that runs has a database: not finding it is no reason to deploy uncopied.
+        if systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+            log "ERROR: $SERVICE_NAME is running and its database is not at $db -- it cannot be copied"
+            return 1
+        fi
+        log "No database at $db yet -- nothing to copy"
+        return 0
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        log "ERROR: python3 not found -- the database cannot be copied"
+        return 1
+    fi
+    copies_place || return 1
+
+    # Named by the time in UTC, so that the names sort in the order the copies were made.
+    local dest was=""
+    dest="$COPIES_DIR/ownclaw-db-$(date -u '+%Y%m%dT%H%M%SZ').db"
+    copy_database "$db" "$dest" || return 1
+    [ -f "$DEPLOYED_COMMIT_FILE" ] && { read -r was < "$DEPLOYED_COMMIT_FILE" || true; }
+    [ -f "$RESTART_PENDING_MARKER" ] && was="${was:-unknown}, staged and never started: the build running is the one before it"
+    log "Copied the database to $(basename "$dest") ($(megabytes "$dest") MB) before the build that changes it; installed: ${was:-commit unknown}"
+    DB_COPY_MADE="$dest"
+    DB_COPY_AS=(${COPIES_AS[@]+"${COPIES_AS[@]}"})
     return 0
 }
 
@@ -1621,6 +1636,52 @@ prune_database_copies() {
     done
     if [ "$n" -gt 0 ]; then log "Pruned old database copies (keeping $MAX_DB_BACKUPS)"; fi
     return 0
+}
+
+# The first update of a day copies the database and the skills -- their code, and the files they
+# keep beside it -- and the last MAX_NIGHTLY_BACKUPS days stay, under names of their own: they do
+# not push out the copies made before builds. On the same disk: against a mistake, not against
+# the loss of the machine (deploy/README.md).
+nightly_backup() {
+    local db skills="$DEPLOY_DIR/skills/generated" name
+    db=$(database_path)
+    name="ownclaw-nightly-$(date '+%Y-%m-%d')"
+    [ -f "$db" ] && [ -d "$skills" ] || return 0
+    [ -e "$BACKUP_DIR/$name.db" ] && [ -e "$BACKUP_DIR/$name-skills.tar.gz" ] && return 0
+    copies_place || return 1
+
+    # A skill can keep files of any size. Copies must not fill the disk the service writes to.
+    local need free
+    need=$(du -skc -- "$db" "$skills" 2>/dev/null | tail -1 | cut -f1) || true
+    free=$(df -Pk -- "$COPIES_DIR" | awk 'NR == 2 { print $4 }')
+    if [ "$(( need * 2 ))" -gt "$free" ]; then
+        log "ERROR: no nightly copy: the database and the skills are $(( need / 1024 )) MB and only $(( free / 1024 )) MB is free"
+        return 1
+    fi
+
+    copy_database "$db" "$COPIES_DIR/$name.db" || return 1
+    prune_nightly_copies .db
+    local archive="$COPIES_DIR/$name-skills.tar.gz" err="" rc=0
+    # tar's 1 is a file that changed while it was read, by a skill that was running: the archive is whole.
+    err=$( (umask 077; cd / && ${COPIES_AS[@]+"${COPIES_AS[@]}"} timeout 600 \
+        tar -czf "$archive.partial" -C "$DEPLOY_DIR/skills" generated) 2>&1 ) || rc=$?
+    if [ "$rc" -gt 1 ] || ! ${COPIES_AS[@]+"${COPIES_AS[@]}"} mv -fT -- "$archive.partial" "$archive"; then
+        ${COPIES_AS[@]+"${COPIES_AS[@]}"} rm -f -- "$archive.partial" 2>/dev/null || true
+        log "ERROR: the skills could not be copied (tar: $rc): ${err%%$'\n'*}"
+        return 1
+    fi
+    prune_nightly_copies -skills.tar.gz
+    log "Nightly copy: $name.db ($(megabytes "$COPIES_DIR/$name.db") MB) and $name-skills.tar.gz ($(megabytes "$archive") MB)"
+
+}
+
+# Of the nightly copies whose names end in this, the newest MAX_NIGHTLY_BACKUPS stay: the name is the date.
+prune_nightly_copies() {
+    local -a copies=("$COPIES_DIR"/ownclaw-nightly-2*"$1")
+    local i
+    for (( i = 0; i < ${#copies[@]} - MAX_NIGHTLY_BACKUPS; i++ )); do
+        ${COPIES_AS[@]+"${COPIES_AS[@]}"} rm -f -- "${copies[i]}"
+    done
 }
 
 # === Deploy the new JAR and restart ===
@@ -1822,6 +1883,8 @@ main() {
         --update)
             log "--- Auto-update check (user=$(whoami), home=$HOME) ---"
             warn_if_unhardened
+            # Before the build, which may fail day after day; its own failure stops nothing here.
+            nightly_backup || true
 
             # If a previous deploy staged a new JAR but couldn't restart (agent was busy),
             # retry the restart now before checking for new code.

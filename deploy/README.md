@@ -16,7 +16,7 @@ Auto-updates are handled by a cron job that polls GitHub for new commits.
 │   ├── generated/       # Skill directories (SKILL.yaml + skill.py)
 │   └── _envs/           # Python virtual environments
 ├── logs/                # Deploy log
-├── backups/             # Last 5 JARs for rollback; the database from before each of the last 5 builds that changed it
+├── backups/             # Last 5 JARs for rollback; the database from before each of the last 5 builds that changed it; a week of nightly copies
 ├── repo/                # Git checkout (build workspace)
 └── deploy/              # (symlink or copy from repo)
 ```
@@ -171,6 +171,21 @@ Avoid running deploy as root (plain `sudo /opt/ownclaw/repo/deploy/deploy.sh`). 
 sudo -u ownclaw /opt/ownclaw/repo/deploy/deploy.sh --rollback
 sudo /opt/ownclaw/repo/deploy/deploy.sh --rollback              # on a hardened host: the service user may not restart the service there
 ```
+
+### Nightly copies
+
+The first `--update` of each day copies the database to `backups/ownclaw-nightly-<date>.db` and the
+skills -- their code and the files they keep beside it -- to
+`backups/ownclaw-nightly-<date>-skills.tar.gz`, and says so in `logs/deploy.log`. The last 7 days
+are kept. When the disk has less than twice their size free, no copy is made and the log says that.
+
+- They are on the same disk as OwnClaw: include `backups/` in the backup of the whole machine.
+- The database holds the credential vault and its key. The copies are readable by the service
+  account alone; a copy that leaves the machine must be encrypted.
+- One skill as it was: `sudo -u ownclaw tar -xzf backups/ownclaw-nightly-<date>-skills.tar.gz -C <an
+  empty folder> generated/<skill>`, then copy the files wanted back into `skills/generated/<skill>/`.
+- The database goes back as described below, with a nightly copy in place of the one named there and
+  the JAR of that day.
 
 ### Put the database back as it was before a build
 
