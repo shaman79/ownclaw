@@ -3005,6 +3005,8 @@
     var ws;
     var lastMsgSender = null;
     var heartbeatTimer = null;
+    /** Whether anything has come from the server since the last ping (beat). */
+    var heard = true;
     var thinkingSafetyTimer = null;
     /** How long the page hears nothing of a running task before it asks whether it still runs. */
     var THINKING_SAFETY_MS = 900000;
@@ -3197,7 +3199,10 @@
         // chat opened after it, whose name the list and the tab kept -- what was typed then was
         // filed in a chat not on screen.
         var load = ++historyLoads;
-        fetch('/api/chats/' + sessionId + '/messages?limit=' + HISTORY_PAGE, {
+        // Whether a lost message arrived is read from the chat's rows: all of them, as any number
+        // may have come after it.
+        var missing = lostMessages.filter(function(m) { return !m.chat || m.chat === sessionId; });
+        fetch('/api/chats/' + sessionId + '/messages' + (missing.length ? '' : '?limit=' + HISTORY_PAGE), {
             headers: { 'Authorization': 'Bearer ' + authToken }
         })
         .then(okJson)
@@ -3218,6 +3223,8 @@
             // from its top, it would ask for its earlier rows on the way.
             following = true;
             scrollPane(messagesEl.scrollHeight);
+            newestRow = msgs.length ? msgs[msgs.length - 1].id : null;
+            returnLost(missing, msgs);
             // The latest task is read from the newest page: when none of its rows names a task,
             // no task's counters are read back.
             if (lastTask) restoreTaskStats(lastTask, sessionId);
@@ -6210,7 +6217,8 @@
         displayedSessionId = null;
         workingChats = {};
         keptStates = {};
-        sentFrom = {};
+        unanswered = {};
+        lostMessages = [];
         activeTaskId = null;
         steeredChatId = null;
         hideElsewhere(null);
@@ -6324,14 +6332,43 @@
     //  WebSocket 
     function startHeartbeat() {
         stopHeartbeat();
-        heartbeatTimer = setInterval(function() {
-            try { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping', sessionId: displayedSessionId })); }
-            catch(e) {}
-        }, 25000);
+        heard = true;
+        heartbeatTimer = setInterval(beat, 25000);
     }
     function stopHeartbeat() {
         if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     }
+
+    /**
+     * Ping the server, which answers each one -- or, when nothing at all has come since the last
+     * ping, give the connection up for dead and connect again. A line that goes without a word -- a
+     * laptop's sleep, a change of network -- leaves the socket open for minutes, and what was sent
+     * into it was gone while the page said Connected.
+     */
+    function beat() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (heard) {
+            heard = false;
+            ws.send(JSON.stringify({ type: 'ping', sessionId: displayedSessionId }));
+            return;
+        }
+        // Not waited for: the browser tells of the close of a dead socket only after a while.
+        ws.onclose = ws.onmessage = null;
+        ws.close();
+        connectionClosed({ code: 1006 });
+    }
+
+    /**
+     * Back on screen, or back on a network, the line may have died meanwhile: ping at once, and give
+     * the answer the time any ping has. One already under way is left to its own time.
+     */
+    function checkLine() {
+        if (!heartbeatTimer || !heard) return;
+        startHeartbeat();
+        beat();
+    }
+    document.addEventListener('visibilitychange', function() { if (!document.hidden) checkLine(); });
+    window.addEventListener('online', checkLine);
 
     /** The pending reconnect, so logging out (or back in) can cancel it. */
     var reconnectTimer = null;
@@ -6364,21 +6401,10 @@
             reconnectAttempt = 0;
         };
 
-        ws.onclose = function(e) {
-            setConnState(false, 'Disconnected');
-            // Kept for the reconnect, whose session_info says whether the task still runs.
-            keepShownState();
-            setThinking(false);
-            stopHeartbeat();
-            if (e.code === 1008) { logout(); return; }
-            reconnectAttempt++;
-            var delay = Math.min(3000 * reconnectAttempt, 30000);
-            setConnState(false, 'Reconnecting...');
-            showConnBanner(reconnectAttempt === 1 ? 'Disconnected - reconnecting...' : 'Reconnecting... attempt ' + reconnectAttempt);
-            reconnectTimer = setTimeout(connect, delay);
-        };
+        ws.onclose = connectionClosed;
 
         ws.onmessage = function(e) {
+            heard = true;
             try {
                 var data = JSON.parse(e.data);
                 var type    = data.type    || 'response';
@@ -6432,7 +6458,9 @@
                     refreshSessionList();
                 } else if (type === 'fate') {
                     // What became of a message this page sent: handed to the running task, or
-                    // queued. Said under its bubble, which is named by its row from now on.
+                    // queued. Said under its bubble, which is named by its row from now on. Of one
+                    // saved in no chat -- a command, an answer to the setup wizard -- the frame
+                    // says that it came, and nothing else.
                     var sentBubble = sentBubbles[data.clientId];
                     delete sentBubbles[data.clientId];
                     if (sentBubble && data.messageId) sentBubble.dataset.messageId = data.messageId;
@@ -6452,9 +6480,10 @@
                     // Filed in a chat other than the one it was sent from -- that one was deleted
                     // meanwhile, or none was on screen yet: the message is in that chat, and so
                     // is this tab from now on, unless the owner has opened another since.
-                    var sentIn = sentFrom[data.clientId];
-                    delete sentFrom[data.clientId];
-                    if (data.sessionId && data.sessionId !== displayedSessionId && sentIn === displayedSessionId
+                    var sent = unanswered[data.clientId];
+                    delete unanswered[data.clientId];
+                    if (data.messageId) answeredRows[data.messageId] = true;
+                    if (data.sessionId && data.sessionId !== displayedSessionId && sent && sent.chat === displayedSessionId
                             && currentView === 'chat' && ws && ws.readyState === 1) {
                         switchToSession(data.sessionId);
                     }
@@ -6573,6 +6602,22 @@
                 addMsg('response', e.data);
             }
         };
+    }
+
+    /** The connection is gone -- closed, or given up for dead (beat): say so, and connect again. */
+    function connectionClosed(e) {
+        setConnState(false, 'Disconnected');
+        // Kept for the reconnect, whose session_info says whether the task still runs.
+        keepShownState();
+        setThinking(false);
+        stopHeartbeat();
+        if (e.code === 1008) { logout(); return; }
+        loseUnanswered();
+        reconnectAttempt++;
+        var delay = Math.min(3000 * reconnectAttempt, 30000);
+        setConnState(false, 'Reconnecting...');
+        showConnBanner(reconnectAttempt === 1 ? 'Disconnected - reconnecting...' : 'Reconnecting... attempt ' + reconnectAttempt);
+        reconnectTimer = setTimeout(connect, delay);
     }
 
     /**
@@ -7759,11 +7804,70 @@
     var sentBubbles = {};
     var sentCount = 0;
     /**
-     * The chat on screen when each message was sent, by its name, until its fate frame: a fate
-     * naming another chat takes this tab there only while the chat it was sent from is still the
-     * one on screen -- not after the owner has opened another meanwhile.
+     * What this page sent, by its name, until its fate frame says it came: its text, its files, the
+     * chat on screen then and the newest row that chat had (newestRow). A fate naming another chat
+     * takes this tab there only while the chat it was sent from is still the one on screen -- not
+     * after the owner has opened another meanwhile. In this page's memory only: it can hold a secret.
      */
-    var sentFrom = {};
+    var unanswered = {};
+
+    /**
+     * What was unanswered when its connection was lost: whether it came is not known until its
+     * chat's rows are read again (returnLost).
+     */
+    var lostMessages = [];
+
+    /** The newest row of the chat on screen when its history was last drawn, or null. */
+    var newestRow = null;
+
+    /** The rows this page's own messages were saved as, as their fates named them. */
+    var answeredRows = {};
+
+    /** The connection is gone: what it left unanswered is lost, until its chat's rows say it came. */
+    function loseUnanswered() {
+        Object.keys(unanswered).forEach(function(id) {
+            var m = unanswered[id];
+            lostMessages.push(m);
+            // The chat on screen is drawn again on the reconnect; one left since says it here.
+            if (m.chat && (currentView !== 'chat' || m.chat !== displayedSessionId)) {
+                showElsewhere('A message you sent is not known to have arrived.', m.chat);
+                markUnread(m.chat);
+            }
+        });
+        unanswered = {};
+    }
+
+    /**
+     * Put back in the box the lost messages the rows of their chat, just drawn, do not hold, before
+     * what has been typed since, and say so. Never sent again by the page: a message may have
+     * come, and then its task runs.
+     */
+    function returnLost(missing, rows) {
+        if (!missing.length) return;
+        lostMessages = lostMessages.filter(function(m) { return missing.indexOf(m) < 0; });
+        var taken = Object.assign({}, answeredRows);
+        var back = missing.filter(function(m) {
+            // Saved after the rows the chat had when it was sent, as a message of its own: an
+            // earlier one can say the same. "/queue ..." is saved without the command.
+            var text = m.text.replace(/^\/queue\s+/i, '');
+            var from = rows.findIndex(function(r) { return r.id === m.after; }) + 1;
+            var saved = rows.slice(from).find(function(r) {
+                return r.role === 'user' && r.content === text && !taken[r.id];
+            });
+            if (saved) taken[saved.id] = true;
+            return !saved;
+        });
+        if (!back.length) return;
+        inputEl.value = back.map(function(m) { return m.text; })
+                .concat(inputEl.value.trim() ? inputEl.value : []).join('\n\n');
+        inputEl.dispatchEvent(new Event('input'));
+        back.forEach(function(m) {
+            m.files.forEach(function(f) { fileChips.appendChild(f.chip); pendingFiles.push(f); });
+        });
+        refreshSeen();
+        addMsg('system', 'The connection was lost, and what you sent last is not known to have arrived. '
+                + 'It is back in the box: send it again if you still want it.');
+    }
 
     var linkBanner = document.getElementById('link-banner');
     /** The text a link put in the box, while it is there unchanged: a second link replaces it without asking. */
@@ -8033,8 +8137,7 @@
         // A slash text is drawn by the server's echo, as it read it: "/cred set KEY VALUE" comes
         // back with the value masked (CommandHandler.displayed). Drawn here it stayed as typed.
         var clientId = 'm' + (++sentCount);
-        // Of a message, which a fate answers: a command is answered as a command, never with one.
-        if (text.charAt(0) !== '/' || /^\/queue\b/i.test(text)) sentFrom[clientId] = displayedSessionId;
+        unanswered[clientId] = { text: text, files: files, chat: displayedSessionId, after: newestRow };
         var drawn = text.charAt(0) !== '/' ? addMsg('user', display) : null;
         if (drawn) sentBubbles[clientId] = drawn;
 

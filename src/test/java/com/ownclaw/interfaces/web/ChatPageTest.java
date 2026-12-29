@@ -85,8 +85,8 @@ class ChatPageTest {
     void aChatIsDrawnAPageAtATime() {
         String load = page.substring(page.indexOf("function loadSessionMessages(sessionId) {"));
         load = load.substring(0, load.indexOf(".catch("));
-        assertTrue(load.contains("fetch('/api/chats/' + sessionId + '/messages?limit=' + HISTORY_PAGE, {"),
-                "the newest page: " + load);
+        assertTrue(load.contains("fetch('/api/chats/' + sessionId + '/messages' + (missing.length ? '' : '?limit=' + HISTORY_PAGE), {"),
+                "the newest page, but for a chat with a message whose arrival its rows are to say: " + load);
         assertTrue(load.contains("drawRow(m, thinkingEl); }); if (data.hasMore) holdEarlier(sessionId, msgs[0].id);"),
                 "drawn, with a line for the rows before them: " + load);
         assertTrue(load.contains("following = true; scrollPane(messagesEl.scrollHeight);"),

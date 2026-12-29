@@ -47,7 +47,7 @@ class TabChatPageTest {
         assertTrue(function("send").contains("if (displayedSessionId) payload.sessionId = displayedSessionId;"));
         assertTrue(page.contains("ws.send(JSON.stringify({ type: 'cancel', sessionId: displayedSessionId }));"),
                 "Stop stops the chat on screen");
-        assertTrue(function("startHeartbeat").contains("ws.send(JSON.stringify({ type: 'ping', sessionId: displayedSessionId }))"));
+        assertTrue(function("beat").contains("ws.send(JSON.stringify({ type: 'ping', sessionId: displayedSessionId }))"));
         assertFalse(page.contains("JSON.stringify({ type: 'cancel' })") || page.contains("JSON.stringify({ type: 'ping' })"),
                 "nothing is sent for no chat");
     }
@@ -125,10 +125,10 @@ class TabChatPageTest {
     @Test
     @DisplayName("a fate naming another chat takes the tab there only while the chat it was sent from is still on screen")
     void aFateMovesOnlyAnUnmovedTab() {
-        assertTrue(function("send").contains("sentFrom[clientId] = displayedSessionId;"));
+        assertTrue(function("send").contains("unanswered[clientId] = { text: text, files: files, chat: displayedSessionId, after: newestRow };"));
         String fate = branch("fate", "status");
-        assertTrue(fate.contains("var sentIn = sentFrom[data.clientId]; delete sentFrom[data.clientId];")
-                && fate.contains("if (data.sessionId && data.sessionId !== displayedSessionId && sentIn === displayedSessionId "
+        assertTrue(fate.contains("var sent = unanswered[data.clientId]; delete unanswered[data.clientId];")
+                && fate.contains("if (data.sessionId && data.sessionId !== displayedSessionId && sent && sent.chat === displayedSessionId "
                 + "&& currentView === 'chat' && ws && ws.readyState === 1) { switchToSession(data.sessionId); }"), fate);
     }
 
