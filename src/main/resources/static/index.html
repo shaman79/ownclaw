@@ -498,8 +498,13 @@
         .progress-head > .msg-time::before { content: ' \00B7\00A0' }
 
         /*  Connection banner  */
+        /* At the top of the pane however far the chat is scrolled: it says why a message was not
+           sent, and drawn above the oldest row alone it was out of view in any longer chat. */
         #conn-banner {
             display: none;
+            position: sticky;
+            top: 0;
+            z-index: 1;
             align-items: center;
             gap: 8px;
             padding: 9px 14px;
@@ -6260,6 +6265,13 @@
     }
     function hideConnBanner() { connBanner.classList.remove('visible'); }
 
+    var UPLOADING = 'Still uploading — send again in a moment.';
+
+    /** An upload has ended, or its chip is gone: with the last one goes the notice that a message waits for it. */
+    function uploadEnded() {
+        if (connText.textContent === UPLOADING && !fileChips.querySelector('.file-chip.uploading')) hideConnBanner();
+    }
+
     /** The run of the server this page was loaded from (session_info's version). */
     var serverVersion = null;
 
@@ -6280,7 +6292,8 @@
             bar = document.createElement('div');
             bar.id = 'elsewhere-banner';
             bar.setAttribute('role', 'status');
-            bar.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:1000;'
+            // Under the connection banner, which the loss of a connection shows with it.
+            bar.style.cssText = 'position:fixed;top:124px;left:50%;transform:translateX(-50%);z-index:1000;'
                     + 'background:var(--surface);border:1px solid var(--border-mid);border-radius:8px;'
                     + 'padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:13px';
             var line = document.createElement('span');
@@ -7491,7 +7504,8 @@
             var shown = chips.some(function(c) { return c.isConnected; });
             chips.forEach(function(c) { c.remove(); });
             if (shown) addMsg('system', 'Upload failed: ' + mdLiteral(err.message));
-        });
+        })
+        .then(uploadEnded);
     }
 
     /**
@@ -7588,6 +7602,7 @@
         removeBtn.addEventListener('click', function() {
             pendingFiles = pendingFiles.filter(function(f) { return f.chip !== chip; });
             chip.remove();
+            uploadEnded();
         });
         chip.appendChild(removeBtn);
 
@@ -7701,7 +7716,8 @@
             pendingFiles = pendingFiles.filter(function(f) { return f.chip !== chip; });
             chip.remove();
             addMsg('system', 'Could not switch who sees a file, so it was taken off this message. Attach it again.');
-        });
+        })
+        .then(uploadEnded);
     }
 
     /** Whether a message sent now runs on the local model only: Free, chosen next to Send or the default. */
@@ -8120,7 +8136,7 @@
         // along with the next, unrelated one. The agent answered "which document?" now and
         // referred to a forgotten PDF an hour later.
         if (!picked && fileChips.querySelector('.file-chip.uploading')) {
-            showConnBanner('Still uploading — send again in a moment.');
+            showConnBanner(UPLOADING);
             return;
         }
 
