@@ -2727,6 +2727,18 @@
                phone the button is its icon, as theirs are, and says what it does on a long press. */
             #logout-btn { padding: 6px 10px }
             #logout-btn .logout-label { display: none }
+            /* A task's name, under its badges and buttons: beside them it was 0px wide. */
+            .active-task-card-header { flex-wrap: wrap }
+            .active-task-card-header .task-card-actions { margin-left: auto }
+            .active-task-desc { order: 1; flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere }
+        }
+
+        /* Without a mouse to point with, what shows on hover is always there, beside the name. */
+        @media (hover: none) {
+            .session-actions, .skill-card-actions { display: flex }
+            .session-action-btn { width: 32px; height: 32px }
+            .session-title, .session-item.pinned .session-title, .session-preview { padding-right: 68px }
+            .skill-card-name { padding-right: 64px }
         }
 
     </style>
@@ -4369,11 +4381,11 @@
                 if (action === 'edit') {
                     showEditTaskModal(t);
                 } else if (action === 'delete') {
-                    if (confirm('Permanently delete task #' + t.id + '? This also deletes its run history.')) {
+                    if (confirm('Permanently delete task #' + t.id + '? This also deletes its run history.\n\n' + t.description)) {
                         taskAction('DELETE', '/api/scheduled-tasks/' + t.id);
                     }
                 } else if (action === 'cancel') {
-                    if (confirm('Cancel task #' + t.id + '? History will be preserved.')) {
+                    if (confirm('Cancel task #' + t.id + '? History will be preserved.\n\n' + t.description)) {
                         taskAction('PUT', '/api/scheduled-tasks/' + t.id + '/cancel');
                     }
                 } else if (action === 'pause') {
