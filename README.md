@@ -138,11 +138,14 @@ Each call is recorded with the number of secrets removed and identifiers replace
 
 - **Critic agent**: before any tool runs, a rule-based critic checks the call — an unknown tool, a missing parameter, the same call repeated, a new skill that duplicates an existing one — and blocks it, and flags actions with side effects such as `shell_exec`.
 
+- **Unattended work keeps to its text**: once a scheduled or `/bg` task has read a web page or a mail, it uses a skill that holds credentials and changes things only when the task's own text names that skill. Text on a page cannot make a run that nobody watches log in somewhere, rewrite such a skill or set up a schedule. This is code, not a request to the model, and holds for both models.
+
 - **No runaway work**: a skill that goes silent is stopped (stall detection), and a task ends when it is done, when you press Stop, or when it stops making progress.
 
 ### Accounts and access
 
 - Only the owner creates accounts (`/user add`, or Settings → Accounts) and links Telegram IDs to them.
+- Every account changes its own password in Settings → Accounts. Every other login of the account ends with it, on every device.
 - The ops API is disabled unless a token of at least 32 characters is set in the environment; the token is never stored in the database. It can run a task as any account, so treat it like the owner's password.
 - Chat links can be signed, so a message prepared by an alert shows as verified (see below).
 
