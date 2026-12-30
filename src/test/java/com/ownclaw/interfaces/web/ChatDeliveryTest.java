@@ -361,7 +361,7 @@ class ChatDeliveryTest {
     }
 
     @Test
-    @DisplayName("/bg delivers into the chat it was typed in, even when another chat is open by then")
+    @DisplayName("/bg delivers into the chat it was typed in, even when another chat is open by then; that chat deleted meanwhile, into the pinned one of scheduled results")
     void backgroundResultGoesToItsChat(@TempDir Path tmp) throws Exception {
         connect(tmp);
         String typedIn = conversations.getCurrentSession(USER);
@@ -377,6 +377,15 @@ class ChatDeliveryTest {
                 "the page appends it only when that chat is on screen, and marks it otherwise");
         assertTrue(result.path("content").asText().contains("Background task: check the weather"), result.toString());
         assertEquals(openNow, conversations.getCurrentSession(USER), "the open chat is left alone");
+
+        type("/bg check the router");
+        conversations.deleteSession(USER, openNow);
+        queue.futures.getLast().complete(AgentResult.completed("The router is up.", new AgentTrajectory(), 1));
+
+        String pinned = conversations.scheduledSession(USER);
+        assertTrue(rows(pinned).getLast().contains("The router is up."), rows(pinned).toString());
+        assertEquals(List.of(), rows(openNow), "nothing under a chat that is gone");
+        assertEquals(pinned, frames("result").getLast().path("sessionId").asText());
     }
 
     @Test

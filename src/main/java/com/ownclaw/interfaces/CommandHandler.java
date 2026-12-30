@@ -544,7 +544,8 @@ public class CommandHandler {
      * <p>
      * Returns as soon as it is queued. The result is saved into the chat this was typed in --
      * the one Telegram messages are saved in, when typed there -- and arrives on every interface
-     * you have attached, so starting something here and reading the answer on Telegram works.
+     * you have attached, so starting something here and reading the answer on Telegram works. When
+     * that chat is deleted before the task ends, it goes to the pinned chat of scheduled results.
      */
     private String handleBackground(String userId, String fullMessage, String typedIn) {
         String task = fullMessage.length() > 3 ? fullMessage.substring(3).strip() : "";
@@ -564,8 +565,10 @@ public class CommandHandler {
         // The future used to be discarded, so this promise was never kept: the task ran, the
         // answer was produced, and nothing delivered it. Only the status lines appeared.
         taskQueue.submit(userId, task, TaskQueue.BACKGROUND_PRIORITY)
-                .thenAccept(result -> resultDelivery.deliver(
-                        userId, () -> sessionId, "Background task: " + task, result));
+                .thenAccept(result -> resultDelivery.deliver(userId,
+                        () -> conversationService.hasChat(userId, sessionId)
+                                ? sessionId : conversationService.scheduledSession(userId),
+                        "Background task: " + task, result));
         return "Running in the background:\n> " + task
                 + "\n\nYou will get the result here when it finishes — no need to wait.";
     }
