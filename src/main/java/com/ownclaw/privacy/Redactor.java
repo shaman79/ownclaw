@@ -1507,6 +1507,10 @@ public final class Redactor {
             int end = run(s, i + 5, ch -> isAsciiAlnum(ch) || ch == '-');
             return end - i - 5 >= 10 ? end : -1;
         }
+        if (c == 'o' && s.startsWith("ock_", i)) {   // a key of our own (ApiCallService)
+            int end = run(s, i + 4, Redactor::tokenChar);
+            return end - i - 4 >= 30 ? end : -1;
+        }
         if (c == 'A' && s.startsWith("AKIA", i)) {
             int end = run(s, i + 4, ch -> ch >= '0' && ch <= '9' || ch >= 'A' && ch <= 'Z');
             return end - i - 4 == 16 && boundaryAfter(s, end) ? end : -1;

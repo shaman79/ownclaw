@@ -46,7 +46,7 @@ class ScheduledDeliveryTest {
         }
 
         @Override
-        public CompletableFuture<AgentResult> submitScheduled(String userId, String message) {
+        public CompletableFuture<AgentResult> submitScheduled(String userId, String message, List<String> files) {
             duringRun.run();
             return CompletableFuture.completedFuture(result);
         }

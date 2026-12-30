@@ -175,7 +175,7 @@ class ChatCacheTest {
         try {
             rig.cloud.think.add(LoopRig.call("memory_manage", java.util.Map.of("action", "list")));
             rig.cloud.think.add(LoopRig.respond("Here is the digest."));
-            assertTrue(rig.queue.submitScheduled("u1", "the morning digest").get().success());
+            assertTrue(rig.queue.submitScheduled("u1", "the morning digest", List.of()).get().success());
             String start = String.join("", blocks(body(rig.cloud.calls("think").getFirst().messages(), List.of())));
             assertTrue(start.contains("The facts kept for the user, 1 of them, are not shown to a scheduled run. If this "
                     + "task needs one, memory_manage action=list shows them.)\n\n## Task\nthe morning digest"), start);
@@ -204,7 +204,7 @@ class ChatCacheTest {
         rig.cloud.think.add(LoopRig.call("memory_manage", java.util.Map.of("action", "list")));
         rig.cloud.think.add(LoopRig.respond("Your mail: {{1}}"));
 
-        AgentResult r = rig.loop.executeScheduled("u1", "the mail digest");
+        AgentResult r = rig.loop.executeScheduled("u1", "the mail digest", List.of());
 
         assertEquals(AgentResult.TerminationReason.COMPLETED, r.terminationReason(), r.response());
         assertFalse(rig.cloud.calls("think").get(1).messages().getLast().content().contains("Bring the contract"),

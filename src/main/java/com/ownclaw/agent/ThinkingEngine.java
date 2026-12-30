@@ -775,12 +775,14 @@ public class ThinkingEngine {
      * <p>
      * In that state an answer is a plan, not an answer — "I'll fetch today's news digest first"
      * — and delivering it ends the task COMPLETED having done nothing. Asked of every channel the
-     * model can finish through, in {@link #unlessAnsweredBeforeWork}.
+     * model can finish through, in {@link #unlessAnsweredBeforeWork}. Not of a run that was given
+     * files, what a system sent that called OwnClaw ({@link OutsideText#called}): it has something to
+     * answer from -- "only a test, nothing to do" is an answer.
      */
     private static boolean nothingRanYet(AgentContext context, StepMode mode) {
         // Unattended only: on a chat, a question that needs no skill is answered at once.
-        return mode.localFirst() && context.isUnattended() && context.trajectory().turns().stream()
-                .noneMatch(t -> t.observation() != null && t.observation().success());
+        return mode.localFirst() && context.isUnattended() && !OutsideText.called(context)
+                && context.trajectory().turns().stream().noneMatch(t -> t.observation() != null && t.observation().success());
     }
 
     /**

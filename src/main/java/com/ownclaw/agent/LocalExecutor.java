@@ -1507,7 +1507,7 @@ public class LocalExecutor {
                 worked || wroteAfterPrivate ? null
                         : byCode ? action.params : References.argsForTask(action.params, mine),
                 worked ? null : Redactor.scrubVault(toolResult, parentContext.secretValues()).text(),
-                artifact.label());
+                OutsideText.usageLabel(parentContext, artifact));
 
         log.info("Delegation step {} — {} {} (result: {} chars, {})",
                 mine.size(), artifact.handle() + " " + action.tool, worked ? "OK" : "FAIL",

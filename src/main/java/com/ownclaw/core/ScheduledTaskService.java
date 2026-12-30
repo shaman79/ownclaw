@@ -595,7 +595,7 @@ public class ScheduledTaskService {
             taskStartTimes.put(taskId, System.currentTimeMillis());
 
             // Submit to task queue at P2 (background priority)
-            taskQueue.submitScheduled(userId, description)
+            taskQueue.submitScheduled(userId, description, List.of())
                     .thenAccept(result -> {
                         // Every run used to land in onTaskCompleted. The exceptionally() branch
                         // below only fires if the future itself breaks, and the agent loop does

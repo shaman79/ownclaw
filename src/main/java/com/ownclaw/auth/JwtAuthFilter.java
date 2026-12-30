@@ -27,7 +27,9 @@ public class JwtAuthFilter implements Filter {
             // /api/ops/* is not public: OpsAuthFilter (order 0) authenticates it with the
             // ops token and rejects it outright when that token is unset. It must bypass
             // JWT because operators and assistants are not users and have no account.
-            "/api/ops/"
+            "/api/ops/",
+            // Other systems call it with an API key of the account's: ApiCallController checks it.
+            "/api/call/"
     );
 
     private final AuthService authService;
@@ -90,6 +92,6 @@ public class JwtAuthFilter implements Filter {
             if (path.startsWith(prefix)) return true;
         }
         // Exact matches for the paths whose prefixes carry a trailing slash above.
-        return "/api/health".equals(path) || "/api/ops".equals(path);
+        return "/api/health".equals(path) || "/api/ops".equals(path) || "/api/call".equals(path);
     }
 }

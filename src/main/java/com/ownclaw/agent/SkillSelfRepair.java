@@ -758,6 +758,14 @@ public class SkillSelfRepair {
     private String take(AgentContext ctx, Found f, List<String> offered) {
         String skill = f.skill();
         String problem = String.join(" ", f.what());
+        // What a caller sent can have made the problem up. Such a run changes no skill (OutsideText), and
+        // a repair would do it for the run: with that text as its evidence, and shown the user's facts.
+        if (OutsideText.called(ctx)) {
+            log.info("Task {}: a call from another system started it, so no repair of '{}' starts.", ctx.taskId(), skill);
+            event(ctx.userId(), ctx.taskId(), "left", skill, problem, null, ctx.taskId());
+            return "_🔧 " + skill + " did not do its whole job: " + problem + " A run that a call from another system "
+                    + "started has no skill repaired: ask for that in a chat._";
+        }
         String tellOwner = null;
         String line;
         synchronized (lock) {

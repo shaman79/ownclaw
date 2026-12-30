@@ -92,3 +92,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/031-telegram-messages.sql
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/032-api-keys.sql
+      relativeToChangelogFile: false

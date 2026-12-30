@@ -45,6 +45,7 @@ class UnattendedQueueTest {
                                        com.ownclaw.agent.TaskChat.Channel channel) {
             started.add(message);
             if ("boom".equals(message)) throw new IllegalStateException("database is locked");
+            if ("too deep".equals(message)) throw new StackOverflowError();
             try {
                 release.await(5, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -61,6 +62,28 @@ class UnattendedQueueTest {
         emitter.subscribe("u1", "test", seen::add);
         return new TaskQueue(loop, new EventLogService(MigratedDatabase.at(tmp.resolve("t.db"))), emitter,
                 new OwnClawConfig(), new TaskCancellationService());
+    }
+
+    @Test
+    @DisplayName("whoever submits a task learns its end, though the events take no write and the run ends in an Error; background work starts at once only beside a worker left for the chats")
+    void theEndIsLearned(@TempDir Path tmp) throws Exception {
+        var jdbc = MigratedDatabase.at(tmp.resolve("t.db"));
+        var config = new OwnClawConfig();
+        config.getQueue().setMaxConcurrentTasks(2);
+        var loop = new Loop();
+        var queue = new TaskQueue(loop, new EventLogService(jdbc), emitter, config, new TaskCancellationService());
+        queue.start();
+        try {
+            jdbc.execute("CREATE TRIGGER busy BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'busy'); END");
+            assertTrue(queue.startsBackground());
+            var digest = queue.submit("u1", "morning digest", TaskQueue.BACKGROUND_PRIORITY);
+            assertFalse(queue.startsBackground(), "another would wait");
+            loop.release.countDown();
+            assertTrue(digest.get(5, TimeUnit.SECONDS).success());
+            assertFalse(queue.submit("u1", "too deep", TaskQueue.BACKGROUND_PRIORITY).get(5, TimeUnit.SECONDS).success());
+        } finally {
+            queue.stop();
+        }
     }
 
     private static boolean marked(StatusMessage s) {

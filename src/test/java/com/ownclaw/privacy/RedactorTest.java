@@ -109,6 +109,7 @@ class RedactorTest {
             secret("key github_pat_FakeFakeFakeFakeFake00000 here", "github_pat_FakeFakeFakeFakeFake00000"),
             secret("key xoxb-0000000000-FAKEFAKEFAKE here", "xoxb-0000000000-FAKEFAKEFAKE"),
             secret("key AKIAFAKEFAKEFAKE0000 here", "AKIAFAKEFAKEFAKE0000"),
+            secret("key ock_FakeFakeFake-0000_FakeFakeFakeFakeFake00000 here", "ock_FakeFakeFake-0000_FakeFakeFakeFakeFake00000"),
             secret("key AIzaFakeFakeFakeFakeFakeFakeFakeFake000 here", "AIzaFakeFakeFakeFakeFakeFakeFakeFake000"),
             secret("admin:$apr1$fakesalt$FakeApr1HashValue000/", "$apr1$fakesalt$FakeApr1HashValue000/"),
             secret("GET https://api.telegram.org/bot123456789:FAKEfakeFAKEfakeFAKEfakeFAKEfake123/getUpdates",
