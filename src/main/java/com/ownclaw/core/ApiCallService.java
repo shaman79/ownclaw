@@ -179,8 +179,8 @@ public class ApiCallService {
             throw new IllegalArgumentException("Say what OwnClaw does when it is called with this key.");
         }
         if (CommandHandler.carriesSecret(task)) {
-            throw new IllegalArgumentException("Not saved: the text holds a secret. Type /cred set KEY VALUE in a chat "
-                    + "instead, and name here only the skill that uses it.");
+            throw new IllegalArgumentException("Not saved: this text has a command with a secret in it. Type that "
+                    + "command on its own in a chat, and name here only the skill that uses the secret.");
         }
         return task.strip();
     }

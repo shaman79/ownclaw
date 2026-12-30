@@ -2784,7 +2784,8 @@
 
         /* For a finger: nothing smaller than 32px to hit, and fields at 16px, below which an iPhone zooms the page. */
         @media (pointer: coarse) {
-            input, textarea, select, #input, #search-input { font-size: 16px }
+            /* Over each view's own size: an iPhone zooms the page into a field with smaller text. */
+            input, textarea, .settings-field select { font-size: 16px !important }
             .copy-btn, .file-chip-switch, .file-chip-seen, .settings-key-change-btn, .account-btn,
             .task-card-toggle, .task-action-btn, .notice button { min-height: 32px }
             .file-chip-remove, .task-card-toggle, .task-action-btn { min-width: 32px }
@@ -5120,8 +5121,8 @@
     // API keys: what other systems call OwnClaw with (ApiKeyController).
     function apiKeysRequest(method, path, body) {
         // A change that was not answered may have been made all the same.
-        var lost = 'OwnClaw did not answer' + (method === 'GET' ? '.' : ', so it is not known whether this was done. '
-            + 'Check the list before you try again' + (method === 'POST' ? ': "Replace key" there gives a key you can copy.' : '.'));
+        var lost = 'No answer from OwnClaw' + (method === 'GET' ? '.' : ': this may have been done all the same. Check the list. '
+            + 'If a key you have is refused now, replace it there.');
         return fetch('/api/keys' + path, {
             method: method,
             headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
@@ -5165,7 +5166,6 @@
     function addApiKeys(view) {
         var section = node('div', 'settings-section');
         section.id = 'settings-api-keys';
-        section.tabIndex = -1;
         var title = node('div', 'settings-section-title');
         title.appendChild(node('span', 'status-dot off'));
         title.appendChild(document.createTextNode('API keys for other systems'));
@@ -5195,7 +5195,7 @@
             list.querySelectorAll('.field-hint.unread, .api-key-made').forEach(function(el) { el.remove(); });
             list.prepend(node('div', 'field-hint unread', 'The API keys could not be read: ' + e.message));
         }).then(function() {
-            madeApiKeys.forEach(function(made) { list.prepend(buildMadeKey(made, section)); });
+            madeApiKeys.forEach(function(made) { list.prepend(buildMadeKey(made)); });
         });
     }
 
@@ -5241,17 +5241,15 @@
                 b.setAttribute('aria-label', text + ': ' + k.name);
                 b.addEventListener('click', clicked);
                 actions.appendChild(b);
-                return b;
             }
             function refused(e) {
                 showSettingsToast(e.message, true);
                 loadApiKeys(section);
             }
-            var edit = button('Edit', '', function() {
+            button('Edit', '', function() {
                 var form = buildApiKeyForm(k, 'Save', function(typed) {
                     return apiKeysRequest('PUT', '/' + k.id, typed).then(function() {
                         form.remove();
-                        showSettingsToast('Saved', false);
                         return loadApiKeys(section);
                     }).then(function() {
                         var saved = section.querySelector('.api-key-row[data-key="' + k.id + '"] button');
@@ -5261,25 +5259,21 @@
                 form.dataset.key = k.id;
                 var cancel = node('button', 'account-btn', 'Cancel');
                 cancel.type = 'button';
-                cancel.addEventListener('click', function() { form.replaceWith(row); edit.focus(); });
+                cancel.addEventListener('click', function() { form.replaceWith(row); });
                 form.appendChild(cancel);
                 row.replaceWith(form);
                 var task = form.querySelector('textarea');
                 task.style.height = task.scrollHeight + 2 + 'px';
-                form.querySelector('input').focus();
             });
             button('Replace key', '', function() {
-                if (!confirm('Replace the key of "' + k.name + '"? The old one stops working at once: calls are refused '
-                    + 'until the other system has the new one.')) return;
+                if (!confirm('Replace the key of "' + k.name + '"? The old one stops working at once.')) return;
                 makeApiKey(k.name, apiKeysRequest('POST', '/' + k.id + '/renew'), section).catch(refused);
             });
             button('Delete', ' danger', function() {
                 if (!confirm('Delete "' + k.name + '"? Its key stops working at once, and calls still waiting are not run. '
                     + 'A run under way goes on.')) return;
-                apiKeysRequest('DELETE', '/' + k.id).then(function() {
-                    dropMadeApiKey(k.id);
-                    return loadApiKeys(section);
-                }).then(function() { section.focus({ preventScroll: true }); }).catch(refused);
+                apiKeysRequest('DELETE', '/' + k.id)
+                    .then(function() { dropMadeApiKey(k.id); loadApiKeys(section); }).catch(refused);
             });
             row.appendChild(node('div', 'task', k.task));
             list.appendChild(row);
@@ -5303,23 +5297,21 @@
         }
         var name = field('Name', node('input'), k.name, 'Log service');
         var task = field('What OwnClaw does when it is called', node('textarea'), k.task,
-            'A log service reports a problem on web1.example.com. Find its cause with server_run, fix it if that is safe, '
-            + 'and mail what you did to me@example.com with smtp_send_email. If it is only a test, just say so.');
+            'A log service reports a problem. Find its cause with server_run, fix it if that is safe, and mail what you '
+            + 'did to me@example.com with smtp_send_email.');
         form.appendChild(node('div', 'field-hint', 'Name each skill with a Credentials tag that the run needs, spelled as on '
             + 'the Skills page. One that is not named can be refused, because what a caller sends can hold a '
             + 'stranger\u2019s text. That text can also influence how a named skill is used: prefer one that does a '
             + 'single job to one that runs any command.'));
         form.appendChild(node('div', 'field-hint', 'The run cannot ask you, and is not shown what OwnClaw remembers about '
-            + 'you: write the addresses and host names here. It looks up your facts and past tasks only if this text says '
-            + 'memory_manage, and writes a new skill only if it says skill_create.'));
+            + 'you: write the addresses and host names here, and what to do with a test.'));
         var answers = node('input');
         answers.type = 'checkbox';
         answers.defaultChecked = !!k.answers;
         var answersLine = node('label', 'answers');
         answersLine.appendChild(answers);
-        answersLine.appendChild(document.createTextNode('Let the caller read the answer, with GET /api/call/<id>. Whoever has '
-            + 'the key can then read what your skills can look up, also with skills this text does not name. Each call gets a '
-            + 'run of its own.'));
+        answersLine.appendChild(document.createTextNode('The caller may read the answer (GET /api/call/<id>). Each call '
+            + 'then gets a run of its own, and whoever has the key can ask for anything your skills can look up.'));
         form.appendChild(answersLine);
         var button = node('button', 'settings-save-btn', does);
         form.appendChild(button);
@@ -5339,7 +5331,7 @@
     }
 
     /** A key just made, with what its caller needs, until its owner says it is copied (madeApiKeys). */
-    function buildMadeKey(made, section) {
+    function buildMadeKey(made) {
         var box = node('div', 'settings-field api-key-made');
         box.tabIndex = -1;
         var address = location.origin + '/api/call';
@@ -5368,7 +5360,6 @@
         done.addEventListener('click', function() {
             dropMadeApiKey(made.id);
             box.remove();
-            section.focus({ preventScroll: true });
         });
         box.appendChild(done);
         return box;
@@ -5386,7 +5377,7 @@
         }
         function fromSelection() {
             getSelection().selectAllChildren(el);
-            say(document.execCommand('copy') ? 'Copied!' : 'Press Ctrl+C');
+            say(document.execCommand('copy') ? 'Copied!' : 'Selected');
         }
         if (!navigator.clipboard) return fromSelection();
         navigator.clipboard.writeText(el.textContent).then(function() { say('Copied!'); }, fromSelection);
