@@ -29,6 +29,7 @@ import org.springframework.stereotype.Component;
 
 import com.ownclaw.llm.*;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
@@ -1079,6 +1080,8 @@ public class AgentLoop {
     private AgentResult runLoop(AgentContext context) {
         var nothing = new RunOfNothing(); // steps in a row that ran nothing
         int unansweredQuestions = 0;      // ask_user calls on a task with nobody to answer them
+        // Exact calls handed over with no goal where one is needed: asked for one, and sent again without.
+        boolean goalAskedFor = false, goalDeclined = false;
 
         // Before anything is sent -- the first step's skill too, whose code the cloud writes.
         AgentResult tooMany = measureImages(context, llmRouter.selectProvider(context));
@@ -1183,6 +1186,8 @@ public class AgentLoop {
                     "Step " + (step + 1) + " · " + providerLabel,
                     tokenData(context));
 
+            context.setGoalNeeded(goalNeeded(context, provider));
+
             // While the call runs, its chat is shown what it is doing (AgentContext#call).
             ThinkResult thinkResult;
             try {
@@ -1266,7 +1271,9 @@ public class AgentLoop {
             context.fitted();
             if (!local && thinkResult.reply() != null) cloudAnswered(context);
             AgentAction action = thinkResult.action();
+            double costBefore = context.cloudCostUsd();
             int billed = account(context, local, provider, thinkResult.reply());
+            if (!local && thinkResult.reply() != null) context.cloudLooked(context.cloudCostUsd() - costBefore);
             // One tool call runs per step. The others the reply made are not dropped unsaid: the
             // observation this step records names them (recordAndEmitObservation).
             if (!ThinkingEngine.THINKING.equals(action.tool())) {
@@ -1634,6 +1641,30 @@ public class AgentLoop {
                             "ERROR: delegate needs a 'goal', or exact 'calls' to run.", asked, step, nothing);
                     if (end != null) return end;
                     continue;
+                }
+                // Said in the step (ThinkingEngine), and refused here because said is not done. Not a
+                // step that ran nothing (RunOfNothing), three of which end the task: the calls could
+                // run. Sent again without one they do, and the task is asked no more: the cloud knows
+                // when nothing is left for the local model. Nor are texts sent for twice: writing them
+                // again costs more than coming back.
+                if (!plan.goal().isBlank()) {
+                    goalAskedFor = false;
+                } else if (context.goalNeeded() && !goalDeclined && plan.texts().isEmpty()) {
+                    if (goalAskedFor) {
+                        goalDeclined = true;
+                    } else {
+                        goalAskedFor = true;
+                        log.info("Task {} step {}: delegation asked for again, with a goal", context.taskId(), step + 1);
+                        var structured = new LinkedHashMap<String, Object>(asked);
+                        structured.put(NOT_STARTED, true);
+                        recordAndEmitObservation(context, action, AgentObservation.failure(action.tool(),
+                                "Not started: it has no goal, and coming back to you after these calls costs "
+                                        + "more than the local model's time. Send them with a goal: everything "
+                                        + "still to do after them, for the local model to carry on with. "
+                                        + NOTHING_LEFT, structured, 0), step + 1);
+                        context.markProgress();
+                        continue;
+                    }
                 }
                 // A block of lines the local model would have to retype -- refused before anything
                 // runs, with what to do instead: hand it over by name (LiteralBlocks).
@@ -2895,6 +2926,41 @@ public class AgentLoop {
         } catch (NumberFormatException e) {
             return -1;
         }
+    }
+
+    /** When a hand-off needs no goal although {@link #goalNeeded}, as the cloud is told. */
+    static final String NOTHING_LEFT = "If nothing is left for the local model to do after them, or only you can "
+            + "do it, send them again without one.";
+
+    /** What an hour of waiting for the local model is worth to the owner, in USD. */
+    private static final double WAITING_HOUR_USD = 5;
+
+    /** How long a wait {@code usd} is worth. */
+    static Duration waitWorth(double usd) {
+        return Duration.ofMillis(Math.round(usd / WAITING_HOUR_USD * 3_600_000));
+    }
+
+    /**
+     * Whether what the cloud hands over in the step about to be taken needs a goal, so that the
+     * local model carries on after the exact calls instead of the cloud coming back for each next
+     * one: when coming back costs more than the local model's time for a step. Both are measured --
+     * the cloud's latest step of this task, the local model's calls as they run now -- so on a
+     * short chat, or while the local model is slow, the cloud goes on as before. Exact calls are
+     * run by code, so without this the local model was given nothing to do: 534 of the 541
+     * delegations in the 30 days to 2026-12-30 had no goal.
+     * <p>
+     * Not while another task has the local model: this one would wait for that task's end first.
+     * Not once private data was read, which the cloud cannot take back from a local model that
+     * hangs; nor in a repair, whose next step is the cloud's own, a changed skill.
+     */
+    private boolean goalNeeded(AgentContext context, LlmProvider provider) {
+        Double comingBack = context.returnCostUsd();
+        if (comingBack == null || context.repair() != null || context.localTierReadPrivate()
+                || !thinkingEngine.stepMode(context, provider).localFirst()) return false;
+        String busyWith = lane.owner();
+        if (busyWith != null && !busyWith.equals(context.taskId())) return false;
+        Duration localCall = eventLog.localCallTime();
+        return localCall != null && waitWorth(comingBack).compareTo(localCall) > 0;
     }
 
     /**
@@ -4960,10 +5026,22 @@ public class AgentLoop {
         }, liveEveryMs, liveEveryMs, TimeUnit.MILLISECONDS);
         return () -> {
             beat.cancel(false);
+            LiveCall.Shown ended = call.shown();
             synchronized (turn) {
-                showLive(context, call.shown());
+                showLive(context, ended);
             }
+            if (call.local()) recordLocalCall(context, ended);
         };
+    }
+
+    /** A call of the task to the local model has ended: how long it ran is what {@link #goalNeeded} goes by. */
+    private void recordLocalCall(AgentContext context, LiveCall.Shown ended) {
+        try {
+            eventLog.log(context.userId(), context.taskId(), EventLogService.LOCAL_CALL, "info", ended.text(),
+                    JSON.writeValueAsString(ended.data()), 0);
+        } catch (Exception e) {
+            log.warn("Task {}: a call to the local model could not be recorded: {}", context.taskId(), e.getMessage());
+        }
     }
 
     /** One live frame for the task's chat; a frame that cannot be sent costs only itself. */

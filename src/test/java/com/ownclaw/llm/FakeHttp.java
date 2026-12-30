@@ -12,6 +12,7 @@ import okio.ForwardingSource;
 import okio.Okio;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -59,7 +61,8 @@ final class FakeHttp implements Interceptor {
     /**
      * This path sends nothing, not even its headers, until the call is cancelled -- as Ollama
      * does while it loads the model and reads the prompt -- and then the call fails as a
-     * cancelled OkHttp call does. Fails the test if nothing cancels it within 30 seconds.
+     * cancelled OkHttp call does, or has been silent for the call's read timeout. Fails the test if
+     * neither ends it within 30 seconds.
      */
     FakeHttp silent(String path) {
         silent.add(path);
@@ -77,7 +80,7 @@ final class FakeHttp implements Interceptor {
     }
 
     OkHttpClient client() {
-        return new OkHttpClient.Builder().addInterceptor(this).build();
+        return new OkHttpClient.Builder().readTimeout(60, TimeUnit.MINUTES).addInterceptor(this).build();
     }
 
     /** What was sent to this path, oldest first. */
@@ -97,8 +100,9 @@ final class FakeHttp implements Interceptor {
         sent.add(new Sent(request, body));
         if (silent.contains(request.url().encodedPath())) {
             silenced.countDown();
-            long giveUp = System.currentTimeMillis() + 30_000;
+            long from = System.currentTimeMillis(), giveUp = from + 30_000;
             while (!chain.call().isCanceled()) {
+                if (System.currentTimeMillis() - from >= chain.readTimeoutMillis()) throw new SocketTimeoutException("timeout");
                 if (System.currentTimeMillis() > giveUp) throw new AssertionError("a silent call was never ended");
                 try {
                     Thread.sleep(5);

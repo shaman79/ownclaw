@@ -895,6 +895,14 @@ public class ThinkingEngine {
                     + "long answer takes minutes.")
                     + "\n");
         }
+        // Here and not in delegate's description, which is cached: it changes from step to step.
+        if (context.goalNeeded()) {
+            sb.append("- Hand-offs: each return to you now costs more than the local model's time, so a "
+                    + "'delegate' without a goal is refused. Its calls may be exact as before; the goal "
+                    + "is everything still to do after them, up to your answer, with what must be left "
+                    + "as it is, and 'tools' the skills it takes. The local model carries on from the "
+                    + "calls' results and comes back when it is done. " + AgentLoop.NOTHING_LEFT + "\n");
+        }
         // The valve has opened on a task whose cloud orchestrated first (stepMode): the skills
         // came back by a TOOLS message, and delegate's description, which is cached, still says
         // why they were not given.

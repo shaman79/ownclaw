@@ -1,5 +1,7 @@
 package com.ownclaw.llm;
 
+import java.time.Duration;
+
 /**
  * Told about every event of a streamed reply as it arrives, keep-alive pings included -- and,
  * while the call is under way, how to end it, and what an attempt that ended without a reply
@@ -55,6 +57,13 @@ public interface LlmProgress {
      * request has returned or that wait is over. Called by the provider on the calling thread.
      */
     default void calling(Runnable cancel) { }
+
+    /**
+     * How long the caller waits while nothing arrives, or null to wait as long as the provider
+     * does: a silence longer than this fails the call as a connection that timed out. Never the
+     * length of a call whose reply keeps arriving.
+     */
+    default Duration longestSilence() { return null; }
 
     /**
      * What an attempt that ended without a reply had been billed for when it ended: the counts

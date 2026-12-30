@@ -845,6 +845,34 @@ public class AgentContext {
     /** What this task's cloud calls have cost so far, in USD; a progress message's header shows it. */
     public synchronized double cloudCostUsd() { return cloudCostUsd; }
 
+    /** Whether the cloud model has taken a step of this task, and what its latest cost; see {@link #returnCostUsd}. */
+    private boolean cloudLooked;
+    private Double returnCostUsd;
+
+    /** The cloud model has taken a step of this task, which cost {@code usd}. */
+    void cloudLooked(double usd) {
+        if (cloudLooked) returnCostUsd = usd;
+        cloudLooked = true;
+    }
+
+    /**
+     * What it costs, in USD, that the work comes back to the cloud model once more: what its latest
+     * step cost, or null before its second. The first tells nothing of it: it writes the tools and
+     * the chat to the provider's cache, which the steps after it read at a tenth of the price.
+     */
+    Double returnCostUsd() { return returnCostUsd; }
+
+    /** See {@link #goalNeeded}. */
+    private boolean goalNeeded;
+
+    /**
+     * Whether what the cloud model hands over in this step needs a goal, for the local model to
+     * carry on with after the exact calls: the work coming back to the cloud costs more than the
+     * local model's time ({@code AgentLoop#goalNeeded}, which decides it before each step).
+     */
+    boolean goalNeeded() { return goalNeeded; }
+    void setGoalNeeded(boolean needed) { this.goalNeeded = needed; }
+
     // ── Progress ──
 
     /** The chat this task reports its progress in; {@link TaskChat#NONE} when it has none. */

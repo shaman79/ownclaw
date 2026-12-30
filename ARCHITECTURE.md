@@ -366,6 +366,8 @@ public record DelegationPlan(
 }
 ```
 
+**Who does the rest.** Exact `calls` are run by code and their results go back to the cloud, so a task of many calls returns to it each time. From the cloud's third step on, the loop compares what its latest step cost with how long a call to the local model takes now (`local_call` events: the median of the last day), an hour of waiting being worth $5 (`AgentLoop.WAITING_HOUR_USD`). While coming back costs more, a delegation without a `goal` is sent back to be given one, and the local model carries on from the calls' results; sent again without one it runs, and the task is asked no more. A slow, failing, busy or not yet measured local model, a cheap chat, a repair, or private data already read leaves the cloud to go on as before. In such a delegation a silent local model is given up once its silence, beyond the time its prompt takes to read, has cost what the task has cost in the cloud so far; the cloud then gets the skills.
+
 ### 4.4 LocalExecutor — Mini Agent Loop
 
 `LocalExecutor.java` receives a `DelegationPlan` and executes it using the local LLM (Ollama qwen2.5:14b) in a self-contained mini agent loop:
