@@ -610,10 +610,7 @@ public class AgentLoop {
                 choices.add(com.ownclaw.users.CredentialGrantService.grantCommand(skill, still));
             }
             if (lines.isEmpty()) return ended;
-            String said = "\n\n" + String.join("\n\n", lines);
-            return new AgentResult(ended.success(), ended.response() + said, ended.trajectory(), ended.totalSteps(),
-                    ended.totalDurationMs(), ended.terminationReason(), ended.taskId(),
-                    ended.ownerText() == null ? null : ended.ownerText() + said, choices, ended.localOnly());
+            return TaskEnding.saying(ended, "\n\n" + String.join("\n\n", lines), choices);
         } catch (RuntimeException e) {
             log.error("Task {}: could not say which skills wait for a grant: {}", context.taskId(), e.getMessage(), e);
             return ended;

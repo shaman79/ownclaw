@@ -298,7 +298,9 @@ class GrantRefusedCallTest {
         AgentResult r = run.rig.turn(run.session(), "mail me the report", ChatOptions.NONE);
 
         assertEquals(TerminationReason.FAILURE_LIMIT, r.terminationReason(), r.response());
-        assertTrue(r.response().endsWith(ASKED), r.response());
+        int asked = r.response().indexOf(ASKED);
+        assertTrue(asked > r.response().indexOf("**Next:**") && asked < r.response().indexOf("**What it did**"),
+                "above the record, which the page folds away: " + r.response());
         assertEquals(List.of(COMMAND), r.choices(), "named once, however often it was refused");
         assertEquals(List.of(), run.disk.launches.runs());
     }

@@ -6480,8 +6480,10 @@
 
     /** What the scheduler says, and a warning: news, which leaves the strip of an ended task as it ended. */
     function showNews(content, detail) {
-        if (activitySpinner.classList.contains('done')) activityLabel.textContent = content;
-        else showActivity(content, detail);
+        if (!activitySpinner.classList.contains('done')) return showActivity(content, detail);
+        activityLabel.textContent = content;
+        // A command's reply ends the strip too, and hides it.
+        activityWrap.style.display = 'block';
     }
 
     /** Immediately reset the activity bar to a clean state (new/switch session). */
