@@ -2,6 +2,11 @@ package com.ownclaw.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ownclaw.agent.tools.Tool;
+import com.ownclaw.llm.LlmProvider;
+import com.ownclaw.llm.Replies;
+import com.ownclaw.llm.SilentOllama;
+import com.ownclaw.llm.ToolCall;
+import com.ownclaw.observability.EventLogService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -103,5 +108,105 @@ class DelegationCallsLoopTest {
         String step = rig.jdbc.queryForList("SELECT details FROM events WHERE event_type = 'step' "
                 + "AND json_extract(details, '$.tool') = 'delegate'", String.class).get(0);
         assertTrue(JSON.readTree(step).path("notStarted").asBoolean(), "the page says nobody carried it out: " + step);
+    }
+
+    /** A rig whose local model takes the work, on the defaults: a chat is Cheaper. */
+    static LoopRig localFirst(Path dir, List<Tool> tools, LlmProvider local) throws Exception {
+        return new LoopRig(dir, tools, 600, local, (registry, config, router) ->
+                new ThinkingEngine(registry, config, router) {
+                    @Override boolean localTierReady(AgentContext context) { return true; }
+                });
+    }
+
+    /** The cloud hands over exact calls, and a goal unless null, in a step that costs $0.30: 216 seconds of waiting. */
+    static LoopRig.Reply handsOver(String host, String goal) {
+        var params = new java.util.HashMap<String, Object>(Map.of("calls",
+                List.of(Map.of("tool", "ping", "params", Map.of("host", host)))));
+        if (goal != null) params.put("goal", goal);
+        return c -> Replies.of("", 60_000, 0, 0, 0, "tool_use",
+                List.of(new ToolCall("c", AgentAction.DELEGATE, params)));
+    }
+
+    /** The local model's calls of the last day took this long. */
+    static void localCallsTook(LoopRig rig, long seconds) {
+        rig.events.log("u1", "earlier", EventLogService.LOCAL_CALL, "info", "a call",
+                "{\"elapsedMs\":" + seconds * 1000 + "}", 0);
+    }
+
+    @Test
+    @DisplayName("once the work coming back costs more than the local model's time, a hand-off needs a goal, and the local model carries on")
+    void theLocalModelCarriesOn(@TempDir Path tmp) throws Exception {
+        var pinged = new CopyOnWriteArrayList<Map<String, Object>>();
+        var local = LocalModeTest.localModel();
+        var waits = new CopyOnWriteArrayList<java.time.Duration>();
+        local.think.add(c -> {
+            waits.add(c.progress().longestSilence());
+            return call("ping", Map.of("host", "192.0.2.4")).answer(c);
+        });
+        local.think.add(call("done", Map.of("summary", "All four answer.")));
+        var rig = localFirst(tmp, List.of(recording("ping", pinged, "pong")), local);
+        localCallsTook(rig, 94);
+        rig.cloud.think.add(handsOver("192.0.2.1", null));
+        rig.cloud.think.add(handsOver("192.0.2.2", null));
+        rig.cloud.think.add(handsOver("192.0.2.3", null));
+        rig.cloud.think.add(handsOver("192.0.2.3", "Ping 192.0.2.4 too and say which answer."));
+        rig.cloud.think.add(respond("All four answer."));
+
+        AgentResult r = rig.turn(session(rig), "which of the four are up?");
+
+        assertEquals(AgentResult.TerminationReason.COMPLETED, r.terminationReason(), r.response());
+        assertEquals(List.of("192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"),
+                pinged.stream().map(p -> p.get("host")).toList(), "the refused call did not run, and the rest ran once");
+        var asked = rig.cloud.calls("think").stream().map(c -> String.join("\n", LoopRig.userParts(c))).toList();
+        assertFalse(asked.get(1).contains("- Hand-offs:"), "the first step says nothing of what coming back costs");
+        assertTrue(asked.get(2).contains("- Hand-offs:"), "told before it hands over again");
+        assertTrue(asked.get(3).contains("Not started: it has no goal"), asked.get(3));
+        assertEquals(List.of(java.time.Duration.ofSeconds(4 * 216)), waits, "a silence is worth what the task has cost");
+        assertEquals(2, rig.jdbc.queryForObject("SELECT COUNT(*) FROM events WHERE event_type = 'local_call' "
+                + "AND task_id = ? AND json_extract(details, '$.elapsedMs') >= 0", Integer.class, r.taskId()),
+                "each call to the local model is recorded, for the next decision");
+    }
+
+    @Test
+    @DisplayName("while the local model is slower than coming back is dear, exact calls run as before; sent twice they run whatever it costs")
+    void theCloudGoesOn(@TempDir Path tmp) throws Exception {
+        var pinged = new CopyOnWriteArrayList<Map<String, Object>>();
+        var rig = localFirst(tmp, List.of(recording("ping", pinged, "pong")), LocalModeTest.localModel());
+        localCallsTook(rig, 300);
+        for (int i = 1; i <= 3; i++) rig.cloud.think.add(handsOver("192.0.2." + i, null));
+        rig.cloud.think.add(respond("All up."));
+
+        assertEquals("All up.", rig.turn(session(rig), "which are up?").response());
+        assertEquals(3, pinged.size());
+
+        rig.jdbc.update("DELETE FROM events");
+        localCallsTook(rig, 94);
+        for (int i : new int[]{4, 5, 6, 6}) rig.cloud.think.add(handsOver("192.0.2." + i, null));
+        rig.cloud.think.add(respond("These too."));
+
+        assertEquals("These too.", rig.turn(session(rig), "and these?").response(),
+                "a cloud that will not give a goal does not end the task on steps that ran nothing");
+        assertEquals(6, pinged.size());
+    }
+
+    @Test
+    @DisplayName("a local model that hangs is given up once its silence cost what the task has; the cloud gets the skills")
+    void aHungLocalModelIsGivenUp(@TempDir Path tmp) throws Exception {
+        var pinged = new CopyOnWriteArrayList<Map<String, Object>>();
+        var rig = localFirst(tmp, List.of(recording("ping", pinged, "pong")), new SilentOllama().provider());
+        // $0.0005 a step: 0.36 seconds of waiting, about a second for the three before the goal.
+        for (int i = 1; i <= 3; i++) {
+            var reply = handsOver("192.0.2." + i, i == 3 ? "Say which answer." : null);
+            rig.cloud.think.add(c -> Replies.of("", 100, 0, 0, 0, "tool_use", reply.answer(c).toolCalls()));
+        }
+        rig.cloud.think.add(call("ping", Map.of("host", "192.0.2.4")));
+        rig.cloud.think.add(respond("All up."));
+
+        AgentResult r = rig.turn(session(rig), "which are up?");
+
+        assertEquals("All up.", r.response());
+        assertEquals(4, pinged.size(), "the cloud ran the last skill itself");
+        String told = String.join("\n", LoopRig.userParts(rig.cloud.calls("think").get(3)));
+        assertTrue(told.contains("it sent nothing for 1s"), told);
     }
 }

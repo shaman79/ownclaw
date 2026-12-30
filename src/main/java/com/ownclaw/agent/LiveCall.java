@@ -5,6 +5,8 @@ import com.ownclaw.llm.LlmProvider;
 import com.ownclaw.llm.LlmResponse;
 import com.ownclaw.privacy.Redactor;
 
+import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,7 +28,7 @@ import java.util.Map;
  * event of the reply carried ({@link LlmProgress#received}). Made by {@link AgentContext#call},
  * and closed when the call has returned or failed.
  * <p>
- * It ends nothing. No reply is ended for its length or for what it holds -- its reasoning, its
+ * It ends no reply. None is ended for its length or for what it holds -- its reasoning, its
  * answer, a tool call's arguments: a runaway is seen as it grows, its characters so far in the
  * owner's chat ({@link #shown}), and Stop ends it; otherwise the model's own limits do -- its
  * maximum output, its context window ({@code OutputTruncated#replyRanOn}). It used to
@@ -113,6 +115,24 @@ public final class LiveCall implements LlmProgress, AutoCloseable {
     }
 
     public String purpose() { return purpose; }
+
+    /** See {@link #longestSilence}. */
+    private Duration longestSilence;
+
+    /** Wait at most {@code silence} while nothing of the reply arrives. */
+    void waitAtMost(Duration silence) {
+        this.longestSilence = silence;
+    }
+
+    @Override
+    public Duration longestSilence() { return longestSilence; }
+
+    /** Whether {@code failure} ended the call because nothing arrived for {@link #longestSilence}. */
+    boolean gaveUpWaiting(Exception failure) {
+        // A connection that could not be opened times out too, and sooner.
+        return longestSilence != null && failure.getCause() instanceof SocketTimeoutException
+                && System.currentTimeMillis() - startedAt >= longestSilence.toMillis();
+    }
 
     /**
      * What the call is doing, and for how long: "10m 3s: reasoning, 42,000 characters so far", or,

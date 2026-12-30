@@ -36,7 +36,7 @@ How the work is split is one setting, **time vs cost**, chosen on the settings p
 | Setting | What happens |
 |---|---|
 | **Fastest** | The cloud model runs the skills itself. |
-| **Cheaper** (default) | The cloud model plans and hands the work to the local model with a `delegate` action; it is not given the skills itself. If a delegation fails, the cloud gets the skills back for that task. |
+| **Cheaper** (default) | The cloud model plans and hands the work to the local model with a `delegate` action; it is not given the skills itself. When each return to the cloud costs more than the local model's time (both measured, with an hour of waiting worth $5), the local model has to carry on with the rest. If a delegation fails, the cloud gets the skills back for that task. |
 | **Free** | Local only: no cloud model is called. The local model runs the whole task, best effort (`/local on`). |
 
 Scheduled work runs local-first too. A **thinking effort** — low, medium or high — sets how much the models reason before they act, again per chat if you like.

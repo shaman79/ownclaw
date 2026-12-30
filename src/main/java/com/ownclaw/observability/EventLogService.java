@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -97,6 +98,32 @@ public class EventLogService {
      * {@code localTokens}, as an ending's do.
      */
     public static final String TOKENS_AFTER_END = "tokens_after_end";
+
+    /**
+     * The event type of a call to the local model made for a task: a step of it, a turn of a
+     * delegation, a skill's code. Its details hold what the owner was shown of the call as it
+     * ended, with how long it ran, answered or not, in {@code elapsedMs}.
+     */
+    public static final String LOCAL_CALL = "local_call";
+
+    /**
+     * How long a call to the local model takes now: the middle one of the last day's, or of the
+     * last thirty days' when that day had none -- so a day on which it hung does not speak against
+     * it for good -- and zero when none is recorded. The middle one, because a skill's code is
+     * written for many minutes, and one call that hung is no measure of the others.
+     */
+    public Duration localCallTime() {
+        List<Long> ms = localCallTimes("-1 day");
+        if (ms.isEmpty()) ms = localCallTimes("-30 days");
+        return ms.isEmpty() ? Duration.ZERO : Duration.ofMillis(ms.get(ms.size() / 2));
+    }
+
+    private List<Long> localCallTimes(String since) {
+        return jdbc.queryForList("""
+            SELECT json_extract(details, '$.elapsedMs') AS ms FROM events
+            WHERE event_type = ? AND timestamp >= datetime('now', ?) ORDER BY ms
+            """, Long.class, LOCAL_CALL, since);
+    }
 
     /**
      * Detailed token usage for today, broken down by cloud vs local: from task_completed events,

@@ -6,6 +6,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 import java.io.IOException;
+import java.time.Duration;
 
 /**
  * How a provider sends a request made for a model call -- the streamed request, and before it
@@ -36,7 +37,11 @@ final class StreamedCall {
 
     /** {@link #send}, the whole call -- connecting, writing, waiting and reading -- within {@code limit} when given. */
     static <T> T send(OkHttpClient http, Request request, String provider, LlmProgress progress,
-                      java.time.Duration limit, Reader<T> reader) {
+                      Duration limit, Reader<T> reader) {
+        Duration silence = progress.longestSilence();
+        if (silence != null && silence.toMillis() < http.readTimeoutMillis()) {
+            http = http.newBuilder().readTimeout(silence).build();
+        }
         Call call = http.newCall(request);
         if (limit != null) call.timeout().timeout(limit.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
         progress.calling(call::cancel);
