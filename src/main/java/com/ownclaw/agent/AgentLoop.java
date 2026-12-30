@@ -1080,6 +1080,8 @@ public class AgentLoop {
     private AgentResult runLoop(AgentContext context) {
         var nothing = new RunOfNothing(); // steps in a row that ran nothing
         int unansweredQuestions = 0;      // ask_user calls on a task with nobody to answer them
+        // Exact calls handed over with no goal where one is needed: asked for one, and sent again without.
+        boolean goalAskedFor = false, goalDeclined = false;
 
         // Before anything is sent -- the first step's skill too, whose code the cloud writes.
         AgentResult tooMany = measureImages(context, llmRouter.selectProvider(context));
@@ -1271,7 +1273,7 @@ public class AgentLoop {
             AgentAction action = thinkResult.action();
             double costBefore = context.cloudCostUsd();
             int billed = account(context, local, provider, thinkResult.reply());
-            if (!local) context.cloudLooked(context.cloudCostUsd() - costBefore);
+            if (!local && thinkResult.reply() != null) context.cloudLooked(context.cloudCostUsd() - costBefore);
             // One tool call runs per step. The others the reply made are not dropped unsaid: the
             // observation this step records names them (recordAndEmitObservation).
             if (!ThinkingEngine.THINKING.equals(action.tool())) {
@@ -1640,16 +1642,29 @@ public class AgentLoop {
                     if (end != null) return end;
                     continue;
                 }
-                // Said in the step (ThinkingEngine), and refused here because said is not done. Once:
-                // sent again as it was, it runs, since what this saves is not worth ending the task
-                // on steps that ran nothing.
-                if (plan.goal().isBlank() && context.goalNeeded() && nothing.steps == 0) {
-                    AgentResult end = notStarted(context, action, "Not started: it has no goal, and coming "
-                            + "back to you after these calls costs more than the local model's time. Send "
-                            + "them with a goal: everything still to do after them, for the local model to "
-                            + "carry on with.", asked, step, nothing);
-                    if (end != null) return end;
-                    continue;
+                // Said in the step (ThinkingEngine), and refused here because said is not done. Not a
+                // step that ran nothing (RunOfNothing), three of which end the task: the calls could
+                // run. Sent again without one they do, and the task is asked no more: the cloud knows
+                // when nothing is left for the local model. Nor are texts sent for twice: writing them
+                // again costs more than coming back.
+                if (!plan.goal().isBlank()) {
+                    goalAskedFor = false;
+                } else if (context.goalNeeded() && !goalDeclined && plan.texts().isEmpty()) {
+                    if (goalAskedFor) {
+                        goalDeclined = true;
+                    } else {
+                        goalAskedFor = true;
+                        log.info("Task {} step {}: delegation asked for again, with a goal", context.taskId(), step + 1);
+                        var structured = new LinkedHashMap<String, Object>(asked);
+                        structured.put(NOT_STARTED, true);
+                        recordAndEmitObservation(context, action, AgentObservation.failure(action.tool(),
+                                "Not started: it has no goal, and coming back to you after these calls costs "
+                                        + "more than the local model's time. Send them with a goal: everything "
+                                        + "still to do after them, for the local model to carry on with. "
+                                        + NOTHING_LEFT, structured, 0), step + 1);
+                        context.markProgress();
+                        continue;
+                    }
                 }
                 // A block of lines the local model would have to retype -- refused before anything
                 // runs, with what to do instead: hand it over by name (LiteralBlocks).
@@ -2913,6 +2928,10 @@ public class AgentLoop {
         }
     }
 
+    /** When a hand-off needs no goal although {@link #goalNeeded}, as the cloud is told. */
+    static final String NOTHING_LEFT = "If nothing is left for the local model to do after them, or only you can "
+            + "do it, send them again without one.";
+
     /** What an hour of waiting for the local model is worth to the owner, in USD. */
     private static final double WAITING_HOUR_USD = 5;
 
@@ -2931,13 +2950,17 @@ public class AgentLoop {
      * delegations in the 30 days to 2026-12-30 had no goal.
      * <p>
      * Not while another task has the local model: this one would wait for that task's end first.
+     * Not once private data was read, which the cloud cannot take back from a local model that
+     * hangs; nor in a repair, whose next step is the cloud's own, a changed skill.
      */
     private boolean goalNeeded(AgentContext context, LlmProvider provider) {
         Double comingBack = context.returnCostUsd();
-        if (comingBack == null || !thinkingEngine.stepMode(context, provider).localFirst()) return false;
+        if (comingBack == null || context.repair() != null || context.localTierReadPrivate()
+                || !thinkingEngine.stepMode(context, provider).localFirst()) return false;
         String busyWith = lane.owner();
-        return (busyWith == null || busyWith.equals(context.taskId()))
-                && waitWorth(comingBack).compareTo(eventLog.localCallTime()) > 0;
+        if (busyWith != null && !busyWith.equals(context.taskId())) return false;
+        Duration localCall = eventLog.localCallTime();
+        return localCall != null && waitWorth(comingBack).compareTo(localCall) > 0;
     }
 
     /**

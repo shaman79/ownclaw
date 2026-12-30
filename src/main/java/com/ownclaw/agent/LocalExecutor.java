@@ -542,8 +542,9 @@ public class LocalExecutor {
     }
 
     /**
-     * What of the calls already succeeded, first, as {@link #completed} puts it: a send that went
-     * out must not be sent again by a cloud told the calls stopped. Empty when none did.
+     * What already succeeded, as {@link #completed} puts it: a send that went out must not be sent
+     * again by a cloud told that the calls stopped, or that the local model did not finish. Empty
+     * when nothing did.
      */
     private static String alreadyDone(List<Artifact> ran) {
         String done = ran.stream().filter(Artifact::succeeded).map(Artifact::tool).distinct()
@@ -701,11 +702,13 @@ public class LocalExecutor {
             // THINK: ask local LLM for next action
             LlmResponse response;
             LiveCall live = parentContext.call(localProvider, true, parentContext.atStep("delegation turn " + turn));
-            // Work the cloud can take back, handed over because that costs less: a silence is waited
-            // out only until it has cost as much as the task has cost in the cloud. Once private
-            // data was read the cloud cannot take it back, and the provider's own hour bounds it.
+            // Work the cloud can take back, handed over because that costs less: beyond the time
+            // reading the prompt takes, a silence is waited out only until it has cost as much as the
+            // task has cost in the cloud. Once private data was read the cloud cannot take it back,
+            // and the provider's own hour bounds it.
             if (parentContext.goalNeeded() && !parentContext.localTierReadPrivate()) {
-                live.waitAtMost(AgentLoop.waitWorth(parentContext.cloudCostUsd()));
+                live.waitAtMost(AgentLoop.waitWorth(parentContext.cloudCostUsd())
+                        .plusSeconds(ThinkingEngine.requestChars(messages, specs) / CHARS_READ_PER_SECOND));
             }
             try {
                 response = localProvider.chat(messages, request.withProgress(live));
@@ -2595,9 +2598,12 @@ public class LocalExecutor {
 
     private static final String INCOMPLETE = "Delegation incomplete: ";
 
+    /** About 100 tokens a second, measured on the production host (OllamaProvider's read timeout). */
+    private static final int CHARS_READ_PER_SECOND = 400;
+
     private static String buildPartialResult(String reason, List<Artifact> results) {
         return INCOMPLETE + reason + "\n\n"
-                + (results.isEmpty() ? "" : PARTIAL_RESULTS + "\n\n" + resultsForCloud(results));
+                + (results.isEmpty() ? "" : PARTIAL_RESULTS + "\n\n" + resultsForCloud(results) + alreadyDone(results));
     }
 
     static String buildConsolidatedResult(String goal, List<Artifact> results) {

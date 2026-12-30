@@ -901,7 +901,7 @@ public class ThinkingEngine {
                     + "'delegate' without a goal is refused. Its calls may be exact as before; the goal "
                     + "is everything still to do after them, up to your answer, with what must be left "
                     + "as it is, and 'tools' the skills it takes. The local model carries on from the "
-                    + "calls' results and comes back when it is done.\n");
+                    + "calls' results and comes back when it is done. " + AgentLoop.NOTHING_LEFT + "\n");
         }
         // The valve has opened on a task whose cloud orchestrated first (stepMode): the skills
         // came back by a TOOLS message, and delegate's description, which is cached, still says
