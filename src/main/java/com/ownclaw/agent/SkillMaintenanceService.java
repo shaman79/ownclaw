@@ -354,7 +354,8 @@ public class SkillMaintenanceService {
      * Scheduled tasks name their skills in free text ("Fetch daily news digest using
      * daily_news_digest skill"), so this matches the description as well as the {@code
      * skills_used} recorded against past runs. It reads every task that is not cancelled — a
-     * paused task is one the owner intends to resume.
+     * paused task is one the owner intends to resume — and what each API key has OwnClaw do, which
+     * can wait months for the problem it is there for.
      */
     public Set<String> protectedByScheduler() {
         Set<String> names = new TreeSet<>();
@@ -364,6 +365,8 @@ public class SkillMaintenanceService {
             List<Map<String, Object>> rows = jdbc.queryForList(
                     "SELECT COALESCE(description,'') d FROM scheduled_tasks "
                             + "WHERE status <> 'cancelled' "
+                            + "UNION ALL "
+                            + "SELECT task d FROM api_keys "
                             + "UNION ALL "
                             + "SELECT COALESCE(skills_used,'') d FROM scheduled_task_runs "
                             + "WHERE executed_at > datetime('now', '-365 day')");

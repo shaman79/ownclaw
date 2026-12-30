@@ -2143,8 +2143,9 @@
             color: var(--text-2);
             margin-bottom: 5px;
         }
-        .settings-field input,
-        .settings-field select {
+        .settings-field input:not([type=checkbox]),
+        .settings-field select,
+        .settings-field textarea {
             width: 100%;
             padding: 9px 12px;
             background: var(--bg-input);
@@ -2167,7 +2168,8 @@
             padding-right: 30px;
         }
         .settings-field input:focus,
-        .settings-field select:focus {
+        .settings-field select:focus,
+        .settings-field textarea:focus {
             border-color: var(--accent);
             box-shadow: 0 0 0 3px var(--accent-glow);
         }
@@ -2279,6 +2281,13 @@
         .account-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
         .account-add input { flex: 1; min-width: 140px }
         .account-add .settings-save-btn { padding: 9px 16px }
+        .api-key-form { margin-top: 14px }
+        .api-key-form textarea { min-height: 110px; margin: 8px 0 4px; resize: vertical }
+        .api-key-form .answers { display: flex; gap: 8px; align-items: baseline; margin: 10px 0; font-weight: 400 }
+        .api-key-row .task { flex-basis: 100%; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere }
+        .api-key-made { margin-top: 14px; padding: 12px; border: 1px solid var(--accent); border-radius: var(--r-sm) }
+        .api-key-made .copied-line { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px }
+        .api-key-made code { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; color: var(--text-1) }
         .settings-toast.error {
             background: var(--red-dim);
             color: var(--red);
@@ -4705,7 +4714,10 @@
         .then(function(data) {
             if (stale()) return;
             clearMessages();
-            if (data) renderSettings(data); else addAccounts(settingsView());
+            if (data) { renderSettings(data); return; }
+            var view = settingsView();
+            addApiKeys(view);
+            addAccounts(view);
         })
         .catch(function(e) {
             if (stale()) return;
@@ -4860,6 +4872,7 @@
         actions.innerHTML = '<button class="settings-save-btn" id="settings-save">Save Settings</button>';
         view.appendChild(actions);
 
+        addApiKeys(view);
         addAccounts(view);
 
         // ── Wire up events ──
@@ -5033,6 +5046,156 @@
             btn.disabled = false;
             btn.textContent = 'Save Settings';
         });
+    }
+
+    // API keys: what other systems call OwnClaw with (ApiKeyController).
+    function apiKeysRequest(method, path, body) {
+        return fetch('/api/keys' + path, {
+            method: method,
+            headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
+            body: body ? JSON.stringify(body) : undefined
+        }).then(function(r) {
+            if (r.ok) return r.json();
+            return r.text().then(function(text) {
+                var said = null;
+                try { said = JSON.parse(text).error; } catch (e) { /* not ours: the status says it */ }
+                throw new Error(said || 'Request failed (' + r.status + ')');
+            });
+        });
+    }
+
+    /** The API keys section of the settings; filled in by loadApiKeys. */
+    function addApiKeys(view) {
+        var section = node('div', 'settings-section');
+        section.id = 'settings-api-keys';
+        view.appendChild(section);
+        loadApiKeys(section);
+    }
+
+    /** @param made the key just made, {name, key}, shown this once; none otherwise */
+    function loadApiKeys(section, made) {
+        apiKeysRequest('GET', '').then(function(data) {
+            renderApiKeys(section, data.keys, made);
+        }).catch(function(e) {
+            section.textContent = 'Failed to load the API keys: ' + e.message;
+        });
+    }
+
+    function renderApiKeys(section, keys, made) {
+        section.textContent = '';
+        var title = node('div', 'settings-section-title');
+        title.appendChild(node('span', 'status-dot ' + (keys.length ? 'ok' : 'off')));
+        title.appendChild(document.createTextNode('API keys for other systems'));
+        section.appendChild(title);
+        var about = node('div', 'settings-field');
+        about.appendChild(node('div', 'field-hint', 'With a key another system calls OwnClaw: a log service that found a '
+            + 'problem, a script, a form. OwnClaw does what you write for the key, with what the caller sent, and '
+            + 'reports in the Scheduled chat and on Telegram. What is sent goes to the cloud model, through the '
+            + 'privacy filter, and is deleted here once its run has ended.'));
+        section.appendChild(about);
+        if (made) section.appendChild(buildMadeKey(made));
+
+        keys.forEach(function(k) {
+            var row = node('div', 'account-row api-key-row');
+            row.appendChild(node('span', 'account-name', k.name));
+            if (k.answers) row.appendChild(node('span', 'account-badge', 'caller reads answers'));
+            row.appendChild(node('span', 'account-meta', k.calls
+                ? 'called ' + k.calls + '\u00D7, last ' + formatTime(k.last_call_at) : 'not called yet'));
+            row.appendChild(node('span', 'account-spacer'));
+            function button(text, cls, clicked) {
+                var b = node('button', 'account-btn' + cls, text);
+                b.type = 'button';
+                b.addEventListener('click', clicked);
+                row.appendChild(b);
+            }
+            button('Edit', '', function() {
+                row.replaceWith(buildApiKeyForm(k, 'Save', function(form) {
+                    return apiKeysRequest('PUT', '/' + k.id, form).then(function() { loadApiKeys(section); });
+                }));
+            });
+            button('New key', '', function() {
+                if (!confirm('Make a new key for "' + k.name + '"? The one in use stops working at once.')) return;
+                apiKeysRequest('POST', '/' + k.id + '/renew')
+                    .then(function(data) { loadApiKeys(section, { name: k.name, key: data.key }); })
+                    .catch(function(e) { showSettingsToast(e.message, true); });
+            });
+            button('Delete', ' danger', function() {
+                if (!confirm('Delete "' + k.name + '"? Its key stops working at once, and what was sent with it is deleted.')) return;
+                apiKeysRequest('DELETE', '/' + k.id)
+                    .then(function() { loadApiKeys(section); })
+                    .catch(function(e) { showSettingsToast(e.message, true); });
+            });
+            row.appendChild(node('div', 'task', k.task));
+            section.appendChild(row);
+        });
+
+        section.appendChild(buildApiKeyForm({ name: '', task: '', answers: false }, 'Create key', function(form) {
+            return apiKeysRequest('POST', '', form)
+                .then(function(data) { loadApiKeys(section, { name: form.name, key: data.key }); });
+        }));
+    }
+
+    /** A key's form, a new one's or an existing one's; {@code save} is handed what it holds. */
+    function buildApiKeyForm(k, does, save) {
+        var form = node('form', 'settings-field api-key-form');
+        var name = node('input');
+        name.placeholder = 'Name, such as the system that calls';
+        name.value = k.name;
+        var task = node('textarea');
+        task.placeholder = 'What OwnClaw does when it is called, for example: A log service reports a problem. Find its '
+            + 'cause with server_run, fix it if that is safe, and mail me what you did with smtp_send_email.';
+        task.value = k.task;
+        var answers = node('input');
+        answers.type = 'checkbox';
+        answers.checked = !!k.answers;
+        var answersLine = node('label', 'answers');
+        answersLine.appendChild(answers);
+        answersLine.appendChild(document.createTextNode('The caller may read the answer. Each call then gets a run of its own, and whoever has the key can read what your skills and this text let them ask for.'));
+        var button = node('button', 'settings-save-btn', does);
+        form.appendChild(name);
+        form.appendChild(task);
+        form.appendChild(node('div', 'field-hint', 'Every call starts a run, a test from the other system too: say what to do '
+            + 'with one. Nobody watches the run and it cannot ask, so write everything it needs. A skill that logs in '
+            + 'somewhere and changes things is used only if this text has its exact name, because what a caller sends can '
+            + 'hold a stranger\u2019s text. That text can still influence how a named skill is used: name one that does a '
+            + 'single job rather than one that runs any command, where you can.'));
+        form.appendChild(answersLine);
+        form.appendChild(button);
+        form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            button.disabled = true;
+            save({ name: name.value.trim(), task: task.value.trim(), answers: answers.checked }).catch(function(e) {
+                showSettingsToast(e.message, true);
+                button.disabled = false;
+            });
+        });
+        return form;
+    }
+
+    /** A key just made: the server keeps only its hash, so this is the one time it can be copied. */
+    function buildMadeKey(made) {
+        var box = node('div', 'settings-field api-key-made');
+        var address = location.origin + '/api/call';
+        function line(label, text) {
+            box.appendChild(node('div', 'field-hint', label));
+            var copied = node('div', 'copied-line');
+            copied.appendChild(node('code', '', text));
+            var copy = node('button', 'account-btn', 'Copy');
+            copy.type = 'button';
+            copy.addEventListener('click', function() {
+                navigator.clipboard.writeText(text).then(function() { copy.textContent = 'Copied!'; });
+            });
+            copied.appendChild(copy);
+            box.appendChild(copied);
+        }
+        box.appendChild(node('div', 'account-name', 'The key for ' + made.name + '. Copy it now: it is not shown again.'));
+        line('A caller that can send a header: POST to ' + address + ' with this one, or with the key as its bearer token',
+            'X-API-Key: ' + made.key);
+        line('A caller that takes nothing but an address: POST to this one. Keep it as secret as the key', address
+            + '?api_key=' + made.key);
+        line('Try it', "curl -X POST " + address + " -H 'X-API-Key: " + made.key
+            + "' -H 'Content-Type: application/json' -d '{\"title\": \"Test\", \"text\": \"Only a test\"}'");
+        return box;
     }
 
     /** The Accounts section, last in the settings, and the settings shown; filled in by loadAccounts. */

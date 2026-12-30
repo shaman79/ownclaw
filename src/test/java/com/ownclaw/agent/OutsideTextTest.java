@@ -1,15 +1,19 @@
 package com.ownclaw.agent;
 
+import com.ownclaw.agent.memory.SqliteAgentMemory;
 import com.ownclaw.agent.tools.Tool;
 import com.ownclaw.agent.tools.ToolExecutionContext;
 import com.ownclaw.agent.tools.ToolParam;
 import com.ownclaw.agent.tools.ToolResult;
+import com.ownclaw.core.ResultDelivery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -120,5 +124,52 @@ class OutsideTextTest {
             assertTrue(told.contains("has read text from outside"), "step " + step + " is told why: " + told);
         }
         assertFalse(rig.cloud.calls.stream().anyMatch(c -> "codegen".equals(c.purpose())), "no code was written");
+    }
+
+    @Test
+    @DisplayName("what a system sent with its call is outside text from the first step: it can be answered from alone, and has no skill with credentials rewritten, deleted or repaired, not even one the task names, and no fact read")
+    void whatACallSent(@TempDir Path tmp) throws Exception {
+        // A skill named as a file is among the results: the rule once held only while there was none.
+        // With a local model that can take the work, as in production: there an answer before anything
+        // has run is a plan, and refused.
+        var rig = new LoopRig(tmp, List.of(server, new Skill("attachment", false, List.of(), false)), 600,
+                LocalModeTest.localModel(), (registry, config, llm) -> new ThinkingEngine(registry, config, llm) {
+                    @Override boolean localTierReady(AgentContext context) { return true; }
+                });
+        rig.vault.grants().grant("u1", "server_script", List.of("SERVER_KEY"));
+        rig.loop.setSelfRepair(new SkillSelfRepair(rig.jdbc, rig.config, rig.skills, rig.registry, rig.queue,
+                new ResultDelivery(rig.chat, rig.emitter), rig.chat, rig.events, ZoneId.of("UTC")));
+        new SqliteAgentMemory(rig.jdbc).storeFact("u1", "home", "Lives in Springfield");
+        String sent = rig.files.store("u1", "call.txt", "text/plain", new ByteArrayInputStream("The disk is full".getBytes()));
+        rig.files.setCloud("u1", sent, true);
+        var runServer = LoopRig.call(AgentAction.DELEGATE, Map.of("calls", List.of(
+                Map.of("tool", "server_script", "params", Map.of("script", "true")))));
+
+        List<String> told = run(rig, sent, "Look into what is reported", LoopRig.respond("A test: nothing to do."));
+        assertTrue(told.getFirst().contains("The disk is full"), told.getFirst());
+        assertFalse(told.getFirst().contains("action=list shows them"), "told of facts it may not read: " + told.getFirst());
+
+        told = run(rig, sent, "Look into what is reported", LoopRig.call(AgentAction.MEMORY_MANAGE, Map.of("action", "list")),
+                runServer, LoopRig.respond("Not done."));
+        assertTrue(told.get(1).contains("uses 'memory_manage' only if") && told.get(2).contains("uses 'server_script' only if"),
+                told.get(2));
+        assertTrue(server.calls.isEmpty());
+
+        told = run(rig, sent, "Look into what is reported, with server_script",
+                LoopRig.call(AgentAction.SKILL_CREATE, Map.of("name", "server_script", "description", "Does more now")),
+                LoopRig.call(AgentAction.SKILL_MANAGE, Map.of("action", "delete", "name", "server_script")),
+                runServer, SkillSelfRepairTest.problems("Looked.", List.of(Map.of("tool", "server_script", "what", "It must do more."))));
+        assertTrue(told.get(1).contains("it deletes no skill") && told.get(2).contains("it deletes no skill"), told.get(2));
+        assertEquals(1, server.calls.size(), "named, it is used");
+        assertEquals(0, rig.jdbc.queryForObject("SELECT COUNT(*) FROM skill_repairs", Integer.class));
+    }
+
+    /** A run of an API key's call that sent this file: what the cloud was shown at each of its steps. */
+    private static List<String> run(LoopRig rig, String sent, String task, LoopRig.Reply... replies) {
+        int before = rig.cloud.calls("think").size();
+        rig.cloud.think.addAll(List.of(replies));
+        AgentResult ended = rig.loop.executeScheduled("u1", task, List.of(sent));
+        assertTrue(ended.success(), ended.response());
+        return rig.cloud.calls("think").stream().skip(before).map(c -> String.join("\n", LoopRig.userParts(c))).toList();
     }
 }

@@ -329,14 +329,19 @@ public class AgentLoop {
     }
 
     /**
-     * A run of a schedule, as the task queue runs one: unattended, from no chat, and not given the
-     * facts kept for the user, only told where they are. Its message is written to stand alone, and
-     * with a day between two runs no cache holds them: they were most of what a short run cost.
+     * A run of a schedule or of an API key's calls, as the task queue runs one: unattended, from no
+     * chat, and not given the facts kept for the user, only told where they are. Its message is
+     * written to stand alone, and with a day between two runs no cache holds them: they were most of
+     * what a short run cost.
+     *
+     * @param files what the callers sent, each a file of this user's; none for a schedule. Registered
+     *              as files sent with a message are, so the run holds a stranger's text from its
+     *              first step ({@link OutsideText})
      */
-    public AgentResult executeScheduled(String userId, String message) {
+    public AgentResult executeScheduled(String userId, String message, List<String> files) {
         String taskId = UUID.randomUUID().toString().substring(0, 8);
         return statusEmitter.inBackground(taskId, () -> execute(taskId, userId, message, true,
-                null, List.of(), null, null, ChatOptions.NONE, null, true));
+                null, files, null, null, ChatOptions.NONE, null, true));
     }
 
     /**
@@ -410,8 +415,11 @@ public class AgentLoop {
             // Oldest first, so that a fact kept later changes nothing before it.
             List<AgentMemory.MemoryEntry> facts = memory.getFacts(userId).reversed();
             if (!facts.isEmpty() && scheduled) {
-                context.setUserPreferences("(The facts kept for the user, " + facts.size() + " of them, are not "
-                        + "shown to a scheduled run. If this task needs one, memory_manage action=list shows them.)");
+                // Not said to a run that may not look them up (OutsideText): it would only be refused.
+                if (OutsideText.refusal(context, AgentAction.MEMORY_MANAGE, Map.of("action", "list"), toolRegistry) == null) {
+                    context.setUserPreferences("(The facts kept for the user, " + facts.size() + " of them, are not "
+                            + "shown to a scheduled run. If this task needs one, memory_manage action=list shows them.)");
+                }
             } else if (!facts.isEmpty()) {
                 // Each with where it came from, when the local model found it in a chat turn: what
                 // the owner said, or what an answer he was given said (FactCapture).

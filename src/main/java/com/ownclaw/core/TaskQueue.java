@@ -163,18 +163,21 @@ public class TaskQueue {
     public CompletableFuture<AgentResult> submit(String userId, String message, int priority) {
         CompletableFuture<AgentResult> future = new CompletableFuture<>();
         add(new QueuedTask(userId, message, priority, System.currentTimeMillis(), added.incrementAndGet(),
-                future::complete, null, new Object(), null, false));
+                future::complete, null, new Object(), null, false, List.of()));
         return future;
     }
 
     /**
-     * Submit a run of a schedule: background work from no chat, run as {@link
-     * AgentLoop#executeScheduled} says. Queued, refused and failed as {@link #submit} is.
+     * Submit a run of a schedule, or of an API key's calls ({@link ApiCallService}): background work
+     * from no chat, run as {@link AgentLoop#executeScheduled} says. Queued, refused and failed as
+     * {@link #submit} is.
+     *
+     * @param files the files of this user's the run is handed: what its callers sent
      */
-    public CompletableFuture<AgentResult> submitScheduled(String userId, String message) {
+    public CompletableFuture<AgentResult> submitScheduled(String userId, String message, List<String> files) {
         CompletableFuture<AgentResult> future = new CompletableFuture<>();
         add(new QueuedTask(userId, message, BACKGROUND_PRIORITY, System.currentTimeMillis(), added.incrementAndGet(),
-                future::complete, null, new Object(), null, true));
+                future::complete, null, new Object(), null, true, files));
         return future;
     }
 
@@ -187,7 +190,7 @@ public class TaskQueue {
                                                        com.ownclaw.agent.SkillSelfRepair.Job job) {
         CompletableFuture<AgentResult> future = new CompletableFuture<>();
         add(new QueuedTask(userId, goal, BACKGROUND_PRIORITY, System.currentTimeMillis(), added.incrementAndGet(),
-                future::complete, null, new Object(), job, false));
+                future::complete, null, new Object(), job, false, List.of()));
         return future;
     }
 
@@ -238,7 +241,7 @@ public class TaskQueue {
     private QueuedTask enqueue(UserMessage message, long order) {
         var task = new QueuedTask(message.userId(), message.text(), CHAT_PRIORITY, System.currentTimeMillis(),
                 order, result -> answer(message, result), message, new Chat(message.userId(), message.sessionId()),
-                null, false);
+                null, false, List.of());
         return add(task) ? task : null;
     }
 
@@ -349,7 +352,7 @@ public class TaskQueue {
             // every run as completed.
             task.done().accept(task.repair() != null
                     ? agentLoop.executeRepair(task.userId(), task.message(), task.repair())
-                    : task.scheduled() ? agentLoop.executeScheduled(task.userId(), task.message())
+                    : task.scheduled() ? agentLoop.executeScheduled(task.userId(), task.message(), task.files())
                     : agentLoop.executeFull(task.userId(), task.message(), unattended, null, List.of(), null));
         } catch (Exception e) {
             failed(task, e);
@@ -385,7 +388,8 @@ public class TaskQueue {
      */
     public AgentResult runChat(UserMessage message) {
         var held = new QueuedTask(message.userId(), message.text(), CHAT_PRIORITY, System.currentTimeMillis(),
-                added.incrementAndGet(), result -> {}, message, new Chat(message.userId(), message.sessionId()), null, false);
+                added.incrementAndGet(), result -> {}, message, new Chat(message.userId(), message.sessionId()), null,
+                false, List.of());
         synchronized (lock) {
             while (runningByChat.containsKey(held.chatKey()) || waitingIn(held.chatKey())) {
                 try {
@@ -600,6 +604,11 @@ public class TaskQueue {
         }
     }
 
+    /** Whether a task submitted now would be refused: "System busy". */
+    public boolean isFull() {
+        return getQueueSize() >= maxQueuedTasks;
+    }
+
     /**
      * A task waiting in the queue.
      *
@@ -611,7 +620,9 @@ public class TaskQueue {
      * @param chatKey    what one task at a time runs in: the message's {@link Chat}, or an object
      *                   of its own for a task that comes from no chat
      * @param repair     the self-repair this task is ({@link #submitRepair}), or null
-     * @param scheduled  whether this task is a run of a schedule ({@link #submitScheduled})
+     * @param scheduled  whether this task is a run of a schedule or of an API key's calls
+     *                   ({@link #submitScheduled})
+     * @param files      the files such a run is handed; a chat message has its own
      */
     private record QueuedTask(
             String userId,
@@ -623,7 +634,8 @@ public class TaskQueue {
             UserMessage chat,
             Object chatKey,
             com.ownclaw.agent.SkillSelfRepair.Job repair,
-            boolean scheduled
+            boolean scheduled,
+            List<String> files
     ) implements Comparable<QueuedTask> {
 
         @Override
