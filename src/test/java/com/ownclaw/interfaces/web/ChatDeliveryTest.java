@@ -258,6 +258,25 @@ class ChatDeliveryTest {
     }
 
     @Test
+    @DisplayName("a chat deleted while its task runs has the task stopped; its answer is no row of a chat that is gone, and no notice")
+    void theAnswerOfADeletedChat(@TempDir Path tmp) throws Exception {
+        connect(tmp);
+        type("clean the backups");
+        String chat = conversations.getCurrentSession(USER);
+        long started = System.currentTimeMillis();
+        var cancellation = new com.ownclaw.core.TaskCancellationService();
+        var request = (jakarta.servlet.http.HttpServletRequest) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{jakarta.servlet.http.HttpServletRequest.class}, (proxy, method, args) -> USER);
+        new ChatHistoryController(conversations, new OwnClawConfig(), cancellation).deleteSession(request, chat);
+        assertEquals("you deleted its chat", cancellation.why(USER, "t1", chat, started));
+
+        queue.futures.getLast().complete(AgentResult.cancelled("**Stopped:** you deleted its chat.",
+                new com.ownclaw.agent.AgentTrajectory(), 0));
+        assertEquals(List.of(), frames("response"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM conversations WHERE session_id = ?", Integer.class, chat));
+    }
+
+    @Test
     @DisplayName("a question reaches the page with the answers it offers, for buttons; an answer offers none")
     void aQuestionsChoicesReachThePage(@TempDir Path tmp) throws Exception {
         connect(tmp);

@@ -66,8 +66,7 @@ class TokenUsageTrackerTest {
 
         // The numbers as the commands group them, in whatever locale the tests run in.
         String tokens = commands.handle("u1", "/tokens").orElseThrow();
-        assertEquals(String.format("Today: %,d tokens\nCloud: %,d  |  Local: %,d", 3_000_000_000L, 2_500_000, 40_000),
-                tokens);
+        assertEquals("Cloud today: $8000.00, 3,000,000,000 tokens\nLocal today: 40,000 tokens", tokens);
         String log = commands.handle("u1", "/log tokens").orElseThrow();
         assertEquals(String.format("Token usage today:\n  Cloud: %,d  |  Local: %,d  |  Total: %,d\n  Tasks: 1",
                 2_500_000, 40_000, 2_540_000), log);

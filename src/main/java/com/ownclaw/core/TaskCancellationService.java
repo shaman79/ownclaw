@@ -96,6 +96,15 @@ public class TaskCancellationService {
         onRequest.forEach(Runnable::run);
     }
 
+    /**
+     * The chat has been deleted: what runs and waits in it stops, and so does what comes to run in
+     * it later -- a message its running task had not read, which becomes a task of its own.
+     */
+    public void requestDeletedChat(String userId, String sessionId) {
+        stoppedChats.put(new ChatKey(userId, sessionId), new Stop(Long.MAX_VALUE, "you deleted its chat"));
+        onRequest.forEach(Runnable::run);
+    }
+
     /** {@link #why(String, String, String, long)} of a task asked in no chat. */
     public String why(String userId, String taskId, long taskStartedAtMs) {
         return why(userId, taskId, null, taskStartedAtMs);

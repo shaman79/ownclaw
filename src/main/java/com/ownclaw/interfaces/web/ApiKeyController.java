@@ -43,7 +43,7 @@ public class ApiKeyController {
                                     @RequestBody KeyForm form) {
         try {
             return apiCalls.change(userId, id, form.name(), form.task(), form.answers())
-                    ? ResponseEntity.ok(Map.of("changed", true)) : ResponseEntity.notFound().build();
+                    ? ResponseEntity.ok(Map.of("changed", true)) : gone();
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -53,7 +53,11 @@ public class ApiKeyController {
     @PostMapping("/{id}/renew")
     public ResponseEntity<?> renew(@RequestAttribute("userId") String userId, @PathVariable long id) {
         return apiCalls.renew(userId, id).<ResponseEntity<?>>map(key -> ResponseEntity.ok(made(key)))
-                .orElse(ResponseEntity.notFound().build());
+                .orElse(gone());
+    }
+
+    private static ResponseEntity<?> gone() {
+        return ResponseEntity.status(404).body(Map.of("error", "This key no longer exists."));
     }
 
     private Map<String, Object> made(String key) {
@@ -62,6 +66,6 @@ public class ApiKeyController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<?> delete(@RequestAttribute("userId") String userId, @PathVariable long id) {
-        return apiCalls.delete(userId, id) ? ResponseEntity.ok(Map.of("deleted", true)) : ResponseEntity.notFound().build();
+        return apiCalls.delete(userId, id) ? ResponseEntity.ok(Map.of("deleted", true)) : gone();
     }
 }

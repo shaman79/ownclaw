@@ -264,7 +264,13 @@ public final class LiveCall implements LlmProgress, AutoCloseable {
 
     /** What the reply is doing now, from the part its latest event carried. */
     private String phase() {
-        if (last == null) return local ? "loading the model and reading the prompt" : "waiting for its first words";
+        if (last == null) {
+            // A long prompt is read in minutes; after that the owner is told that it can also be stuck.
+            if (System.currentTimeMillis() - startedAt >= AgentLoop.LONG_CALL_MS) {
+                return "nothing written yet, it may be stuck: Stop ends the task";
+            }
+            return local ? "loading the model and reading the prompt" : "waiting for its first words";
+        }
         return switch (last) {
             case REASONING -> "reasoning";
             case ANSWER -> "writing the answer";

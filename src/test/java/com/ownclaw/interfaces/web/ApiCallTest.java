@@ -356,6 +356,8 @@ class ApiCallTest {
         apiCalls.runWaiting();
         queue.runs.getLast().end().complete(AgentResult.error("Gave up. What the tools returned: a password", new AgentTrajectory(), 1));
         assertEquals(Map.of("id", second, "status", "failed"), asked(reads, second));
+        assertEquals(List.of("done", "failed"), apiCalls.list(id("owner")).stream().map(k -> k.get("last_status")).toList(),
+                "the settings say how each key's last call went");
     }
 
     /** The id of a call made with this key. */

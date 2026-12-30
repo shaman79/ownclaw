@@ -111,13 +111,14 @@ public class ApiCallService {
 
     // ── keys ──
 
-    /** The account's keys, each with how often it was called and when last. */
+    /** The account's keys, each with how often it was called, when last, and what became of that call. */
     public List<Map<String, Object>> list(String userId) {
         return jdbc.queryForList("""
             SELECT k.id, k.name, k.task, k.answers, k.created_at,
-                   COUNT(c.id) AS calls, MAX(c.received_at) AS last_call_at
+                   COUNT(c.id) AS calls, MAX(c.received_at) AS last_call_at,
+                   (SELECT status FROM api_calls WHERE api_key_id = k.id ORDER BY rowid DESC LIMIT 1) AS last_status
             FROM api_keys k LEFT JOIN api_calls c ON c.api_key_id = k.id
-            WHERE k.user_id = ? GROUP BY k.id ORDER BY k.name
+            WHERE k.user_id = ? GROUP BY k.id ORDER BY k.name COLLATE NOCASE
             """, userId);
     }
 
@@ -177,7 +178,10 @@ public class ApiCallService {
         if (task == null || task.isBlank()) {
             throw new IllegalArgumentException("Say what OwnClaw does when it is called with this key.");
         }
-        if (CommandHandler.carriesSecret(task)) throw new IllegalArgumentException(CommandHandler.MISPLACED_SECRET_ANSWER);
+        if (CommandHandler.carriesSecret(task)) {
+            throw new IllegalArgumentException("Not saved: the text holds a secret. Type /cred set KEY VALUE in a chat "
+                    + "instead, and name here only the skill that uses it.");
+        }
         return task.strip();
     }
 

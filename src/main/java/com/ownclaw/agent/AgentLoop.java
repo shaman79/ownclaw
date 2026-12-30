@@ -3119,12 +3119,19 @@ public class AgentLoop {
         // Build compact summary line with tokens included
         StringBuilder summary = new StringBuilder();
         if (result.success()) {
-            summary.append(result.totalSteps()).append(" steps · ")
+            summary.append(result.totalSteps()).append(result.totalSteps() == 1 ? " step · " : " steps · ")
                     .append(TaskRecord.duration(result.totalDurationMs()));
         } else if (result.awaitingUser()) {
             summary.append("waiting for your answer");
         } else {
-            summary.append(result.terminationReason());
+            summary.append(switch (result.terminationReason()) {
+                case CANCELLED -> "Stopped";
+                case STALLED -> "Stopped: no progress";
+                case CONTEXT_WINDOW -> "Stopped: longer than the model can read";
+                case FAILURE_LIMIT -> "Stopped: too many failed steps";
+                case PRIVACY_BLOCKED -> "Stopped: it would have sent private data";
+                default -> "Failed: internal error";
+            });
         }
         // The cloud as what it cost: its tokens together are mostly cache reads, at a tenth of the
         // price, and the page shows them kind by kind under this line (tokenData).

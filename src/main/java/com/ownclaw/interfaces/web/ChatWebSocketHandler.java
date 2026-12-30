@@ -494,6 +494,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         // sendSystemToUser already does.
         var sent = new UserMessage(userId, currentSessionId, currentMessageId, userMessage, attachmentIds,
                 TaskChat.Channel.WEB, chosen, result -> {
+                    // Deleted while the task ran: the answer would be a row no page shows, and a
+                    // notice that opens a chat that is gone.
+                    if (!conversationService.hasChat(userId, currentSessionId)) return;
                     // Two texts. The history every later prompt is built from gets the safe one;
                     // a private answer is kept beside it, for this chat and its reload only.
                     // Saving is one half of delivering it, and failing it must not also lose the

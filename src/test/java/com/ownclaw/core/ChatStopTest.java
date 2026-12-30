@@ -75,6 +75,33 @@ class ChatStopTest {
         }
     }
 
+    @Test
+    @DisplayName("a deleted chat's work stops, and what comes to run in it later never starts; another chat's goes on")
+    void aDeletedChatsWorkEnds(@TempDir Path tmp) throws Exception {
+        var loop = new ParallelChatsTest.Held();
+        var config = new OwnClawConfig();
+        config.getQueue().setMaxConcurrentTasks(5);
+        var cancellation = new TaskCancellationService();
+        var queue = new TaskQueue(loop, new EventLogService(MigratedDatabase.at(tmp.resolve("t.db"))),
+                new ChatStatusEmitter(), config, cancellation);
+        queue.start();
+        try {
+            queue.send(message("A", "running in A", r -> {}), false);
+            assertEquals("running in A", loop.started.poll(5, TimeUnit.SECONDS));
+            long running = System.currentTimeMillis();
+            cancellation.requestDeletedChat("u1", "A");
+            assertEquals("you deleted its chat", cancellation.why("u1", "t1", "A", running));
+            assertNull(cancellation.why("u1", "t2", "B", running), "chat B's task goes on");
+            Thread.sleep(2);
+            var later = new CompletableFuture<AgentResult>();
+            queue.send(message("A", "unread by the running task", later::complete), true);
+            loop.end("running in A");
+            assertEquals(AgentResult.TerminationReason.CANCELLED, later.get(5, TimeUnit.SECONDS).terminationReason());
+        } finally {
+            queue.stop();
+        }
+    }
+
     private static UserMessage message(String chat, String text, java.util.function.Consumer<AgentResult> answer) {
         return new UserMessage("u1", chat, "row-" + text, text, List.of(), TaskChat.Channel.WEB,
                 ChatOptions.NONE, answer);

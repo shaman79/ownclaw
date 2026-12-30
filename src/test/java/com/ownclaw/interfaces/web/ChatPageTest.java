@@ -28,7 +28,7 @@ class ChatPageTest {
     @DisplayName("a delivered result is appended only in its own chat; otherwise that chat is marked unread")
     void resultsGoToTheirChat() {
         // Drawn as its saved row is (drawRow), with what it offers to click (GrantChoicePageTest).
-        assertTrue(page.contains("if (type === 'result') { if (currentView === 'chat' && data.sessionId === "
+        assertTrue(page.contains("if (type === 'result') { refreshApiCalls(); if (currentView === 'chat' && data.sessionId === "
                 + "displayedSessionId) { drawRow({ role: 'assistant', content: content, task_id: data.taskId, "
                 + "timestamp: data.timestamp, choices: data.choices }, null); } else { "
                 + "markUnread(data.sessionId); } return; }"), "the routing of a result");
@@ -263,7 +263,8 @@ class ChatPageTest {
     @Test
     @DisplayName("a message drawn from the history is named by its row, so a task still running marks it read after a reload")
     void historyBubblesAreNamedByTheirRows() {
-        assertTrue(page.contains("var drawn = addMsg(type, m.content, m.task_id, before, m.timestamp);"), "the bubble a reload draws");
+        assertTrue(page.contains("var drawn = addMsg(type, "
+                + "m.files ? withFiles(m.files, m.content) : m.content, m.task_id, before, m.timestamp);"), "the bubble a reload draws");
         assertTrue(page.contains("if (type === 'user') drawn.dataset.messageId = m.id;"),
                 "named as bubbleOf finds it");
         assertTrue(page.contains("'.msg.user[data-message-id=\"' + CSS.escape(messageId) + '\"]'"));
@@ -303,7 +304,7 @@ class ChatPageTest {
         assertTrue(shown.contains("if (data.taskId && data.taskId !== traceTaskId) { if (traceTaskId) resetActivity(); "
                 + "traceTaskId = data.taskId; }"), "a trace of its own: " + shown);
         assertTrue(shown.contains("if (sub === 'completed' || sub === 'failed' || sub === 'need_input') "
-                + "doneActivity();"), "its strip ends with it: " + shown);
+                + "doneActivity(endedTone(sub, data.data));"), "its strip ends with it, as it went: " + shown);
         for (String state : new String[] {"setThinking(", "activeTaskId", "resetThinkingSafetyTimer(", "stopBtn"}) {
             assertFalse(shown.contains(state), "the working state is not its own (" + state + "): " + shown);
         }
@@ -383,7 +384,7 @@ class ChatPageTest {
         assertTrue(page.contains("if (serverVersion && data.version !== serverVersion) showUpdated(); "
                 + "serverVersion = serverVersion || data.version;"), "the run it first connected to is kept");
         String shown = page.substring(page.indexOf("function showUpdated() {"));
-        assertTrue(shown.contains("reload.addEventListener('click', function() { location.reload(); });"), shown);
+        assertTrue(shown.contains("showNotice('updated-banner', 'Reload', function() { location.reload(); })"), shown);
     }
 }
 
