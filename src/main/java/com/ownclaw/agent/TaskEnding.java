@@ -12,8 +12,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * How a task ends, written by code: for a task that did not finish, why it stopped, what it did
- * (its {@link TaskRecord}), what it produced and where each result is now, and what comes next.
+ * How a task ends, written by code: for a task that did not finish, why it stopped and what comes
+ * next, then what it did (its {@link TaskRecord}), which the page folds away with all that follows
+ * it, and what it produced and where each result is now.
  * <p>
  * The ending is the task's chat row, so it is also what the next turn reads about the task and
  * what its episode stores. Each exit of the loop used to type its own sentence -- "Task was
@@ -52,14 +53,14 @@ final class TaskEnding {
         boolean question = r.awaitingUser();
         var ending = new StringBuilder();
         if (!question) ending.append(words("**Stopped:** " + sentence(r.response()) + "\n\n", ctx));
+        String next = next(r.terminationReason(), ctx.isUnattended());
+        if (next != null) {
+            ending.append("**Next:** ").append(next)
+                  .append(" Every step is on this task's page: task ").append(ctx.taskId()).append(".\n\n");
+        }
         ending.append(words(did(ctx, trace), ctx));
         var privateResults = new StringBuilder();
         ending.append(produced(ctx, trace, privateResults));
-        String next = next(r.terminationReason(), ctx.isUnattended());
-        if (next != null) {
-            ending.append("\n\n**Next:** ").append(next)
-                  .append(" Every step is on this task's page: task ").append(ctx.taskId()).append('.');
-        }
 
         String response = question ? words(r.response(), ctx) + "\n\n" + ending : ending.toString();
         String ownerText = question && r.ownerText() != null ? words(r.ownerText(), ctx) + "\n\n" + ending : null;

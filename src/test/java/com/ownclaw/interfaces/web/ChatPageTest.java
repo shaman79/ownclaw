@@ -52,7 +52,7 @@ class ChatPageTest {
                 "the chat session_info names for this tab is loaded when it is not the one on screen");
         String updated = page.substring(page.indexOf("} else if (type === 'session_updated') {"));
         updated = updated.substring(0, updated.indexOf("} else if (type === 'fate') {"));
-        assertTrue(updated.contains("refreshSessionList();") && !updated.contains("loadSessionMessages("),
+        assertTrue(updated.contains("refreshSessionList()") && !updated.contains("loadSessionMessages("),
                 "another tab's switch moves nothing here: " + updated);
         String newChat = page.substring(page.indexOf("newChatBtn.addEventListener('click'"));
         newChat = newChat.substring(0, newChat.indexOf("});"));

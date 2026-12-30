@@ -974,10 +974,14 @@ public class ScheduledTaskService {
         }
     }
 
-    /** What the cloud calls of a run {@code r} cost, as its task's page adds it up; null when it made none. */
+    /**
+     * What the cloud calls of a run {@code r} cost, as its task's page adds it up; null when it made none.
+     * The plus keeps SQLite off the index of event_type, by which it would read every cloud call
+     * there ever was for each run, and on the one of the task.
+     */
     private static final String RUN_COST = """
             (SELECT SUM(json_extract(e.details, '$.costUsd')) FROM events e
-             WHERE e.user_id = r.user_id AND e.task_id = r.agent_task_id AND e.event_type = 'egress')
+             WHERE e.user_id = r.user_id AND e.task_id = r.agent_task_id AND +e.event_type = 'egress')
             """;
 
     /**

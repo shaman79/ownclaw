@@ -462,7 +462,7 @@ public class ConversationService {
                    CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.progress') END AS progress,
                    CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.choices') END AS choices,
                    (SELECT json_group_array(f.original_name) FROM message_attachments m
-                    JOIN file_attachments f ON f.id = m.file_id
+                    JOIN file_attachments f ON f.id = m.file_id AND f.user_id = conversations.user_id
                     WHERE m.message_id = conversations.id HAVING COUNT(*) > 0) AS files
             FROM conversations
             WHERE user_id = ? AND session_id = ? AND role != 'status'

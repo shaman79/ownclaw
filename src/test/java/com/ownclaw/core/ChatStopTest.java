@@ -92,6 +92,7 @@ class ChatStopTest {
             cancellation.requestDeletedChat("u1", "A");
             assertEquals("you deleted its chat", cancellation.why("u1", "t1", "A", running));
             assertNull(cancellation.why("u1", "t2", "B", running), "chat B's task goes on");
+            cancellation.requestChat("u1", "A", "you pressed Stop");   // in a window that still shows the chat
             Thread.sleep(2);
             var later = new CompletableFuture<AgentResult>();
             queue.send(message("A", "unread by the running task", later::complete), true);

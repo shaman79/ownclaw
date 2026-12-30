@@ -1713,6 +1713,7 @@
             margin-top: 4px;
             line-height: 1.5;
         }
+        .task-result-content.md { white-space: normal }
         .task-result-content::-webkit-scrollbar { width: 4px }
         .task-result-content::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 3px }
 
@@ -2784,7 +2785,6 @@
 
         /* For a finger: nothing smaller than 32px to hit, and fields at 16px, below which an iPhone zooms the page. */
         @media (pointer: coarse) {
-            /* Over each view's own size: an iPhone zooms the page into a field with smaller text. */
             input, textarea, .settings-field select { font-size: 16px !important }
             .copy-btn, .file-chip-switch, .file-chip-seen, .settings-key-change-btn, .account-btn,
             .task-card-toggle, .task-action-btn, .notice button { min-height: 32px }
@@ -2794,7 +2794,7 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after { animation: none; transition: none; scroll-behavior: auto }
+            *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
         }
 
     </style>
@@ -4374,15 +4374,14 @@
         if (t.status !== 'running') {
             actionsHtml += '<button class="task-action-btn danger" data-action="delete" title="Delete permanently">\uD83D\uDDD1\uFE0F</button>';
         }
-        actionsHtml += '</div>';
+        actionsHtml += '<span class="task-card-toggle" aria-label="Details">\u25BC</span></div>';
 
         header.innerHTML =
             '<span class="active-task-type ' + typeClass + '">' + escapeHtml(t.task_type) + '</span>' +
             '<span class="task-status-badge ' + escapeHtml(t.status) + '">' + escapeHtml(t.status) + '</span>' +
             '<span class="active-task-desc" title="' + escapeHtml(t.description || 'Untitled task') + '">'
                     + escapeHtml(t.description || 'Untitled task') + '</span>' +
-            actionsHtml +
-            '<span class="task-card-toggle" aria-label="Details">\u25BC</span>';
+            actionsHtml;
 
         card.appendChild(header);
 
@@ -4489,6 +4488,7 @@
     /** Whether a field in this element holds what was typed or chosen in it and is not saved. */
     function edited(el) {
         return Array.prototype.some.call(el.querySelectorAll('input, textarea, select'), function(field) {
+            if (field.type === 'password') return false;   // a browser fills in the one it saved
             if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
             if (field.tagName !== 'SELECT') return field.value !== field.defaultValue;
             var before = Array.prototype.findIndex.call(field.options, function(o) { return o.defaultSelected; });
@@ -4502,7 +4502,8 @@
     }
 
     window.addEventListener('beforeunload', function(e) {
-        if (inputEl.value.trim() || edited(messagesEl)) e.preventDefault();
+        // Nor a new API key, which is not shown again.
+        if (inputEl.value.trim() || edited(messagesEl) || madeApiKeys.length) e.preventDefault();
     });
 
     /**
@@ -4513,7 +4514,11 @@
         function close() { if (mayLeave(overlay)) overlay.close(); }
         overlay.setAttribute('aria-label', title);
         overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
-        overlay.addEventListener('cancel', function(e) { e.preventDefault(); close(); });
+        overlay.addEventListener('cancel', function(e) { e.preventDefault(); close(); });   // a phone's Back
+        // The key itself too: a browser closes the dialog at the third Escape, whatever 'cancel' says.
+        overlay.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); close(); }
+        });
         overlay.addEventListener('close', function() { overlay.remove(); });
         cancelBtn.addEventListener('click', close);
         overlay.showModal();
@@ -5035,6 +5040,9 @@
     };
 
     function saveSettings(originalData) {
+        // The settings are drawn again once they are saved, this section with them.
+        if (edited(document.getElementById('settings-api-keys')) && !confirm('What you typed for an API key '
+                + 'is not saved yet and will be lost. Save the other settings anyway?')) return;
         var payload = {};
 
         // Time vs cost: local only is the last stop; the first two say whether the cloud runs
@@ -5109,7 +5117,7 @@
         .then(function() {
             showSettingsToast('Settings saved successfully', false);
             // Reload to reflect new masked keys and statuses
-            setTimeout(function() { if (btn.isConnected) loadSettings(); }, 600);
+            if (btn.isConnected) { clearMessages(); loadSettings(); }
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -5259,7 +5267,7 @@
                 form.dataset.key = k.id;
                 var cancel = node('button', 'account-btn', 'Cancel');
                 cancel.type = 'button';
-                cancel.addEventListener('click', function() { form.replaceWith(row); });
+                cancel.addEventListener('click', function() { form.replaceWith(row); loadApiKeys(section); });
                 form.appendChild(cancel);
                 row.replaceWith(form);
                 var task = form.querySelector('textarea');
@@ -5278,6 +5286,8 @@
             row.appendChild(node('div', 'task', k.task));
             list.appendChild(row);
         });
+        // One whose key was deleted meanwhile too: what was typed, and the refusal in it, stay to be read.
+        Object.keys(editing).forEach(function(id) { if (!editing[id].isConnected) list.appendChild(editing[id]); });
     }
 
     /** A key's form, a new one's or an existing one's; {@code save} is handed what it holds. */
@@ -5376,6 +5386,8 @@
             setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
         }
         function fromSelection() {
+            var folded = el.closest('.code-block-wrap.folded');   // what is not shown cannot be selected
+            if (folded) folded.querySelector('.code-toggle').click();
             getSelection().selectAllChildren(el);
             say(document.execCommand('copy') ? 'Copied!' : 'Selected');
         }
@@ -5966,7 +5978,7 @@
         .then(function(data) {
             showSettingsToast(data.message || 'Skill saved', false);
             // Reload detail to reflect changes
-            setTimeout(function() { if (btn.isConnected) loadSkillDetail(originalSkill.name); }, 600);
+            if (btn.isConnected) loadSkillDetail(originalSkill.name);
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -6004,6 +6016,7 @@
         })
         .then(okJson)
         .then(function(skill) {
+            if (document.querySelector('dialog')) return;   // of the first click of two
             var overlay = document.createElement('dialog');
             overlay.className = 'skill-run-overlay';
 
@@ -6053,6 +6066,7 @@
                 overlay.querySelectorAll('.skill-run-param').forEach(function(inp) {
                     var val = inp.value.trim();
                     if (val) runParams[inp.getAttribute('data-param')] = val;
+                    inp.defaultValue = inp.value;   // used, so nothing is lost with it
                 });
 
                 var resultDiv = document.getElementById('skill-run-result');
@@ -6230,8 +6244,10 @@
     //  Activity log 
     pressable(activityHeader);
     activityHeader.addEventListener('click', function() {
-        activityOpen = !activityStepsEl.classList.contains('visible');
-        openSteps(activityOpen);
+        var open = !activityStepsEl.classList.contains('visible');
+        // Kept for the next task only when chosen of a running one: an ended one's are folded anyway.
+        if (!activitySpinner.classList.contains('done')) activityOpen = open;
+        openSteps(open);
     });
 
     /** The strip's steps and counters shown under its line, or folded away. */
@@ -6454,10 +6470,16 @@
         openSteps(false);
     }
 
-    /** How the task of this ending status ended, as doneActivity's tone. */
+    /** How the task of this ending status ended, as doneActivity's tone: the one its page shows. */
     function endedTone(sub, data) {
-        return sub === 'failed' ? 'red'
-                : sub === 'need_input' || (data && data.successCount < data.totalSteps) ? 'warn' : 'green';
+        if (data && data.reason) return tdOutcome(data, data.totalSteps - data.successCount).tone;
+        return sub === 'failed' ? 'red' : sub === 'need_input' ? 'warn' : 'green';
+    }
+
+    /** What the scheduler says, and a warning: news, which leaves the strip of an ended task as it ended. */
+    function showNews(content, detail) {
+        if (activitySpinner.classList.contains('done')) activityLabel.textContent = content;
+        else showActivity(content, detail);
     }
 
     /** Immediately reset the activity bar to a clean state (new/switch session). */
@@ -6518,6 +6540,7 @@
         if (data.data.totalSteps != null) updateStats(data.data);
         if (sub === 'live') showLive(data.data.live, content);
         else if (sub === 'progress') updateActivity(content);
+        else if (sub === 'scheduled' || sub === 'warning') showNews(content, null);
         else showActivity(content, data.data.category ? data.data : null);
         if (sub === 'completed' || sub === 'failed' || sub === 'need_input') doneActivity(endedTone(sub, data.data));
     }
@@ -6690,7 +6713,8 @@
     /** The sign-in screen over the page, which nothing reaches meanwhile, or gone. */
     function signInShown(shown) {
         authOverlay.classList.toggle('hidden', !shown);
-        document.querySelectorAll('body > :not(#auth-overlay)').forEach(function(el) { el.inert = shown; });
+        // A notice stands above it: OwnClaw was updated.
+        document.querySelectorAll('body > :not(#auth-overlay):not(.notice)').forEach(function(el) { el.inert = shown; });
     }
     signInShown(true);
 
@@ -6993,7 +7017,16 @@
                     // its own chat and names it in what it sends, so another tab's switch moves
                     // nothing here -- it used to take this one along, as the account had one open
                     // chat and what was typed here was filed in it.
-                    refreshSessionList();
+                    refreshSessionList().then(function() {
+                        // Not in it any more: deleted in another window, and what worked in it has ended.
+                        if (displayedSessionId && sessionListEl.querySelector('.session-item')
+                                && !sessionListEl.querySelector('[data-session-id="' + CSS.escape(displayedSessionId) + '"]')
+                                && thinkingEl.classList.contains('active')) {
+                            setThinking(false);
+                            doneActivity();
+                            activeTaskId = null;
+                        }
+                    });
                 } else if (type === 'fate') {
                     // What became of a message this page sent: handed to the running task, or
                     // queued. Said under its bubble, which is named by its row from now on. Of one
@@ -7219,7 +7252,7 @@
             // it, for the full 15-minute safety timeout, after every single recurring
             // task.
             resetThinkingSafetyTimer();   // no-op when idle; keeps the watchdog fresh otherwise
-            showActivity(content, detail);
+            showNews(content, detail);
         } else if (sub === 'live') {
             // A model call's live state, in place of the one before it: the work goes on.
             setThinking(true);
@@ -7454,9 +7487,11 @@
 
             var body = document.createElement('div');
             body.className = 'msg-body md';
-            // How a task ended (TaskEnding): why, or its question, then what it did and produced, whole,
-            // one click away. Drawn open, the end of that was in view and the reason was not.
+            // How a task ended (TaskEnding): why and what next, or its question, then what it did and
+            // produced, whole, one click away. Drawn open, the end of that was in view and the reason was not.
             var did = String(text).search(/\n\n\*\*What it did\*\* — \d+ steps?, /);
+            // Within a code block it is a quote of one, in an answer that goes on after it.
+            if (did >= 0 && text.substring(0, did).split('```').length % 2 === 0) did = -1;
             body.innerHTML = renderMarkdown(did < 0 ? text : text.substring(0, did));
             if (did >= 0) {
                 var rest = node('details', 'task-ending');
@@ -8452,7 +8487,7 @@
         var link = waitingLink();
         if (!link || !authToken || !ws || ws.readyState !== 1 || !displayedSessionId) return;
         // Drawn again, in the chat view, and then here again.
-        if (currentView !== 'chat') { switchToSession(displayedSessionId); return; }
+        if (currentView !== 'chat') { if (mayLeave()) switchToSession(displayedSessionId); return; }
         var shaped = linkTextOf(link.task);
         var refused = !shaped.text
                 ? 'A link asked to put a message in the box that cannot be shown there, so nothing was put in it.'

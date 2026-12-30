@@ -3130,7 +3130,7 @@ public class AgentLoop {
                 case CONTEXT_WINDOW -> "Stopped: longer than the model can read";
                 case FAILURE_LIMIT -> "Stopped: too many failed steps";
                 case PRIVACY_BLOCKED -> "Stopped: it would have sent private data";
-                default -> "Failed: internal error";
+                default -> "Failed";   // the answer under it says why
             });
         }
         // The cloud as what it cost: its tokens together are mostly cache reads, at a tenth of the
@@ -3157,6 +3157,7 @@ public class AgentLoop {
         // emitted after the task has ended (ChatStatusEmitter#ended), and a page showing another
         // chat would take it for the end of the task it is following there.
         Map<String, Object> data = new java.util.LinkedHashMap<>(tokenData(context));
+        data.put("reason", result.terminationReason().name());   // the page's ring shows how it ended
         if (context.chatSession() != null) data.put(ChatStatusEmitter.SESSION, context.chatSession());
         statusEmitter.emitForTask(userId, context.taskId(), type, summary.toString(), data);
 

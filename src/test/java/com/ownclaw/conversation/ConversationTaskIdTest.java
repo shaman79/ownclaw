@@ -38,10 +38,11 @@ class ConversationTaskIdTest {
     @DisplayName("each row comes back with the id it was saved under, and a message with the names of the files sent in it")
     void rowsComeBackWithTheirIds(@TempDir Path tmp) throws Exception {
         var jdbc = MigratedDatabase.at(tmp.resolve("t.db"));
-        jdbc.update("INSERT INTO file_attachments (id, user_id, original_name, stored_name) VALUES ('f1', 'u1', 'uplink.log', 'f1.log')");
+        jdbc.update("INSERT INTO file_attachments (id, user_id, original_name, stored_name) VALUES ('f1', 'u1', 'uplink.log', 'f1.log'), "
+                + "('f2', 'u2', 'not hers.csv', 'f2.csv')");
         var conversations = new ConversationService(jdbc);
         String chat = conversations.createSession("u1", "Network");
-        String asked = conversations.saveMessage("u1", chat, "user", "use the backup link", List.of("f1"));
+        String asked = conversations.saveMessage("u1", chat, "user", "use the backup link", List.of("f1", "f2"));
         String answered = conversations.saveMessage("u1", chat, "assistant", "Switched.", List.of(), "a1b2c3d4");
         // Saved in one second, they share a timestamp: matched by content, not by position.
         var ids = new java.util.HashMap<Object, Object>();
