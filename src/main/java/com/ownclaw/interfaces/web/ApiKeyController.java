@@ -32,7 +32,7 @@ public class ApiKeyController {
     @PostMapping
     public ResponseEntity<?> create(@RequestAttribute("userId") String userId, @RequestBody KeyForm form) {
         try {
-            return ResponseEntity.ok(Map.of("key", apiCalls.create(userId, form.name(), form.task(), form.answers())));
+            return ResponseEntity.ok(made(apiCalls.create(userId, form.name(), form.task(), form.answers())));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -52,8 +52,12 @@ public class ApiKeyController {
     /** Another key in place of this one, which stops working at once. */
     @PostMapping("/{id}/renew")
     public ResponseEntity<?> renew(@RequestAttribute("userId") String userId, @PathVariable long id) {
-        return apiCalls.renew(userId, id).<ResponseEntity<?>>map(key -> ResponseEntity.ok(Map.of("key", key)))
+        return apiCalls.renew(userId, id).<ResponseEntity<?>>map(key -> ResponseEntity.ok(made(key)))
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    private Map<String, Object> made(String key) {
+        return Map.of("id", apiCalls.find(key).orElseThrow().id(), "key", key);
     }
 
     @DeleteMapping("/{id}")

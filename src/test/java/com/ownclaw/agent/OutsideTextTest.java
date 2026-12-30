@@ -153,6 +153,8 @@ class OutsideTextTest {
                 runServer, LoopRig.respond("Not done."));
         assertTrue(told.get(1).contains("uses 'memory_manage' only if") && told.get(2).contains("uses 'server_script' only if"),
                 told.get(2));
+        told = run(rig, sent, "Look into what is reported", write("invoice_reader"), LoopRig.respond("Not done."));
+        assertTrue(told.get(1).contains("uses 'skill_create' only if"), "every later task would be offered it: " + told.get(1));
         assertTrue(server.calls.isEmpty());
 
         // As the skill manager does with a skill that is not there yet: written, and registered.
@@ -161,7 +163,7 @@ class OutsideTextTest {
             return "Skill '" + p.get("name") + "' created.";
         };
         for (int i = 0; i < 2; i++) rig.cloud.codegen.add(SkillCodegenTest.finished(SkillCodegenTest.module("# v" + i)));
-        told = run(rig, sent, "Look into what is reported, with server_script",
+        told = run(rig, sent, "Look into what is reported, with server_script and with skill_create",
                 write("server_script"), LoopRig.call(AgentAction.SKILL_MANAGE, Map.of("action", "delete", "name", "server_script")),
                 runServer, write("attachment"), write("made_here"), write("made_here"),
                 SkillSelfRepairTest.problems("Looked.", List.of(Map.of("tool", "server_script", "what", "It must do more."))));
@@ -173,6 +175,8 @@ class OutsideTextTest {
         assertEquals(0, rig.jdbc.queryForObject("SELECT COUNT(*) FROM skill_repairs", Integer.class));
         assertEquals(1, rig.jdbc.queryForObject("SELECT COUNT(*) FROM skill_usage WHERE label IS NULL", Integer.class),
                 "what went wrong in it is not put before the model that writes the skill's code again");
+        assertEquals(0, rig.jdbc.queryForObject("SELECT COUNT(*) FROM agent_memory WHERE memory_type = 'episode'", Integer.class),
+                "nor told later as OwnClaw's past");
     }
 
     private static LoopRig.Reply write(String skill) {

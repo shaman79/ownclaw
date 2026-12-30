@@ -2284,6 +2284,7 @@
         .api-key-form { margin-top: 14px }
         .api-key-form textarea { min-height: 110px; margin: 8px 0 4px; resize: vertical }
         .api-key-form .answers { display: flex; gap: 8px; align-items: baseline; margin: 10px 0; font-weight: 400 }
+        .api-key-form .account-btn { margin-left: 8px }
         .api-key-row .task { flex-basis: 100%; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere }
         .api-key-made { margin-top: 14px; padding: 12px; border: 1px solid var(--accent); border-radius: var(--r-sm) }
         .api-key-made .copied-line { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px }
@@ -5065,10 +5066,25 @@
     }
 
     /**
-     * A key just made, {name, key}. The server keeps only its hash, so it stays on the page, whatever
-     * draws the settings again, until its owner has copied it.
+     * The keys just made, {id, name, key}. The server keeps only their hashes, so each stays on the page,
+     * whatever draws the settings again, until its owner has copied it.
      */
-    var madeApiKey = null;
+    var madeApiKeys = [];
+
+    /** Shows the key that this request makes, in place of one made for the same row before. */
+    function makeApiKey(name, request, section, list) {
+        var asked = authToken; // a reply after logout or another login is dropped
+        return request.then(function(data) {
+            if (authToken !== asked) return;
+            dropMadeApiKey(data.id);
+            madeApiKeys.push({ id: data.id, name: name, key: data.key });
+            loadApiKeys(section, list);
+        });
+    }
+
+    function dropMadeApiKey(id) {
+        madeApiKeys = madeApiKeys.filter(function(made) { return made.id !== id; });
+    }
 
     /** The API keys section of the settings: the keys, filled in by loadApiKeys, and the form for a new one. */
     function addApiKeys(view) {
@@ -5082,16 +5098,13 @@
         about.appendChild(node('div', 'field-hint', 'With a key another system calls OwnClaw: a log service that found a '
             + 'problem, a script, a form. OwnClaw does what you write for the key, with what the caller sent, and '
             + 'reports in the Scheduled chat and on Telegram. What is sent goes to the cloud model, through the '
-            + 'privacy filter, and is deleted here once its run has ended.'));
+            + 'privacy filter. The file with it is deleted once the run has ended; the record of the run can quote it.'));
         section.appendChild(about);
         var list = node('div');
         section.appendChild(list);
         var newKey = buildApiKeyForm({ name: '', task: '', answers: false }, 'Create key', function(form) {
-            return apiKeysRequest('POST', '', form).then(function(data) {
-                madeApiKey = { name: form.name, key: data.key };
-                newKey.reset();
-                loadApiKeys(section, list);
-            });
+            return makeApiKey(form.name, apiKeysRequest('POST', '', form), section, list)
+                .then(function() { newKey.reset(); });
         });
         section.appendChild(newKey);
         view.appendChild(section);
@@ -5105,13 +5118,17 @@
         }).catch(function(e) {
             list.textContent = 'Failed to load the API keys: ' + e.message;
         }).then(function() {
-            if (madeApiKey) list.prepend(buildMadeKey(madeApiKey));
+            madeApiKeys.forEach(function(made) { list.prepend(buildMadeKey(made)); });
         });
     }
 
     function renderApiKeys(section, list, keys) {
+        // What is being edited stays, with what was typed.
+        var editing = {};
+        list.querySelectorAll('form').forEach(function(form) { editing[form.dataset.key] = form; });
         list.textContent = '';
         keys.forEach(function(k) {
+            if (editing[k.id]) { list.appendChild(editing[k.id]); return; }
             var row = node('div', 'account-row api-key-row');
             row.appendChild(node('span', 'account-name', k.name));
             if (k.answers) row.appendChild(node('span', 'account-badge', 'caller reads answers'));
@@ -5125,23 +5142,28 @@
                 row.appendChild(b);
             }
             button('Edit', '', function() {
-                row.replaceWith(buildApiKeyForm(k, 'Save', function(form) {
-                    return apiKeysRequest('PUT', '/' + k.id, form).then(function() { loadApiKeys(section, list); });
-                }));
+                var form = buildApiKeyForm(k, 'Save', function(typed) {
+                    return apiKeysRequest('PUT', '/' + k.id, typed).then(function() {
+                        form.remove();
+                        loadApiKeys(section, list);
+                    });
+                });
+                form.dataset.key = k.id;
+                var cancel = node('button', 'account-btn', 'Cancel');
+                cancel.type = 'button';
+                cancel.addEventListener('click', function() { form.replaceWith(row); });
+                form.appendChild(cancel);
+                row.replaceWith(form);
             });
             button('New key', '', function() {
                 if (!confirm('Make a new key for "' + k.name + '"? The one in use stops working at once.')) return;
-                apiKeysRequest('POST', '/' + k.id + '/renew')
-                    .then(function(data) {
-                        madeApiKey = { name: k.name, key: data.key };
-                        loadApiKeys(section, list);
-                    })
+                makeApiKey(k.name, apiKeysRequest('POST', '/' + k.id + '/renew'), section, list)
                     .catch(function(e) { showSettingsToast(e.message, true); });
             });
             button('Delete', ' danger', function() {
                 if (!confirm('Delete "' + k.name + '"? Its key stops working at once, and what was sent with it is deleted.')) return;
                 apiKeysRequest('DELETE', '/' + k.id)
-                    .then(function() { loadApiKeys(section, list); })
+                    .then(function() { dropMadeApiKey(k.id); loadApiKeys(section, list); })
                     .catch(function(e) { showSettingsToast(e.message, true); });
             });
             row.appendChild(node('div', 'task', k.task));
@@ -5171,7 +5193,8 @@
         form.appendChild(node('div', 'field-hint', 'Every call starts a run, a test from the other system too: say what to do '
             + 'with one. Nobody watches the run and it cannot ask, so write everything it needs, addresses and host '
             + 'names too: it is not shown what OwnClaw remembers about you, and looks that up only if this text says '
-            + 'memory_manage. A skill that logs in somewhere and changes things is used only if this text has its exact name, because what a caller sends can '
+            + 'memory_manage. It writes a new skill only if this text says skill_create. A skill that logs in '
+            + 'somewhere and changes things is used only if this text has its exact name, because what a caller sends can '
             + 'hold a stranger\u2019s text. That text can still influence how a named skill is used: name one that does a '
             + 'single job rather than one that runs any command, where you can.'));
         form.appendChild(answersLine);
@@ -5186,7 +5209,7 @@
         return form;
     }
 
-    /** A key just made, with what its caller needs, until its owner says it is copied (madeApiKey). */
+    /** A key just made, with what its caller needs, until its owner says it is copied (madeApiKeys). */
     function buildMadeKey(made) {
         var box = node('div', 'settings-field api-key-made');
         var address = location.origin + '/api/call';
@@ -5211,7 +5234,10 @@
             + "' -H 'Content-Type: application/json' -d '{\"title\": \"Test\", \"text\": \"Only a test\"}'");
         var done = node('button', 'account-btn', 'I have copied it');
         done.type = 'button';
-        done.addEventListener('click', function() { madeApiKey = null; box.remove(); });
+        done.addEventListener('click', function() {
+            dropMadeApiKey(made.id);
+            box.remove();
+        });
         box.appendChild(done);
         return box;
     }
@@ -6527,7 +6553,7 @@
         keptStates = {};
         unanswered = {};
         lostMessages = [];
-        madeApiKey = null;
+        madeApiKeys = [];
         activeTaskId = null;
         steeredChatId = null;
         hideElsewhere(null);

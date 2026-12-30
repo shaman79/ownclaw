@@ -21,9 +21,10 @@ import java.util.Set;
  * <p>
  * A run that such a call started ({@link #called}) is held to more, as anybody who gets a line into
  * a log can write what it reads, and it has read that before its first step. It may use the skills its
- * text names, and still writes no skill again but one it has made itself, and deletes none; nor does
- * it have one repaired when it ends ({@link SkillSelfRepair}). And it looks up facts, past tasks and
- * schedules only when its text names that, as a skill that fetches a page could carry them out.
+ * text names, and still changes none that was there before it and deletes none; nor does it have one
+ * repaired when it ends ({@link SkillSelfRepair}). It writes a new skill, which every later task is
+ * offered, only when its text names skill_create; and it looks up facts, past tasks and schedules only
+ * when its text names that, as a skill that fetches a page could carry them out.
  * <p>
  * One rule for both models: asked by the loop before each of its steps, and by a delegation before
  * each of its calls, whoever wrote them. A self-repair is held to its own, stricter scope instead
@@ -42,7 +43,8 @@ final class OutsideText {
         if (!context.isUnattended() || context.repair() != null || name == null) return null;
         String guarded = guarded(context, name, params, registry);
         if (guarded == null) return null;
-        if (called(context) && (AgentAction.SKILL_CREATE.equals(name) || AgentAction.SKILL_MANAGE.equals(name))) {
+        if (called(context) && !name.equals(guarded)
+                && (AgentAction.SKILL_CREATE.equals(name) || AgentAction.SKILL_MANAGE.equals(name))) {
             return "a call from another system started this task, with nobody watching: it deletes no skill and "
                     + "changes none that was there before it, '" + guarded + "' neither. Finish without that, and "
                     + "say in the answer what should change and why: the owner can ask for it in a chat.";
@@ -65,8 +67,8 @@ final class OutsideText {
     }
 
     /**
-     * What of this action is held back, by name: the skill it runs, writes again or deletes,
-     * schedule_manage or memory_manage; null when nothing.
+     * What of this action is held back, by name: the skill it runs, writes again or deletes, or the
+     * action itself, schedule_manage, memory_manage or skill_create; null when nothing.
      */
     private static String guarded(AgentContext context, String name, Map<String, Object> params, ToolRegistry registry) {
         String action = params == null ? null : String.valueOf(params.get("action"));
@@ -80,7 +82,7 @@ final class OutsideText {
         Object skill = written ? params == null ? null : params.get("name") : name;
         if (skill == null) return null;
         if (written && called(context)) {
-            return registry.find(String.valueOf(skill)).map(Tool::name).filter(t -> !madeHere(context, t)).orElse(null);
+            return registry.find(String.valueOf(skill)).map(Tool::name).filter(t -> !madeHere(context, t)).orElse(name);
         }
         // One that says nothing of its side effects may have them (Tool#declaredSideEffects). What
         // it says is of the code it has, not of the code it would be given.

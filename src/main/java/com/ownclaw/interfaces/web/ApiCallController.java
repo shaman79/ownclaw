@@ -12,14 +12,17 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Where other systems call OwnClaw ({@link ApiCallService}), with an API key in place of a login: in
@@ -70,6 +73,7 @@ public class ApiCallController {
         try {
             Charset charset = type.getCharset() == null ? StandardCharsets.UTF_8 : type.getCharset();
             text = charset.newDecoder().decode(ByteBuffer.wrap(body)).toString();
+            if (MediaType.APPLICATION_FORM_URLENCODED.equalsTypeAndSubtype(type)) text = fields(text, charset);
         } catch (CharacterCodingException | IllegalCharsetNameException | UnsupportedCharsetException e) {
             return error(415, "The body is not text in its charset (UTF-8 when it names none).");
         }
@@ -83,6 +87,21 @@ public class ApiCallController {
         if (key.isEmpty()) return refused();
         return apiCalls.call(key.get(), id).<ResponseEntity<?>>map(call -> json(200).body(new Answered(call)))
                 .orElseGet(() -> error(404, "No such call."));
+    }
+
+    /**
+     * A form's fields as plain text, name=value, a line each: percent-encoded, an address or a password
+     * in one is nothing the privacy filter knows.
+     */
+    private static String fields(String form, Charset charset) {
+        // curl's -d calls whatever it sends a form: JSON or XML under that name stays as it is.
+        if (form.isBlank() || "{[<".indexOf(form.strip().charAt(0)) >= 0) return form;
+        return Arrays.stream(form.split("&")).map(field -> field.strip()
+                        // A percent sign that encodes nothing, as in "100% full", is one.
+                        .replaceAll("%(?![0-9A-Fa-f]{2})", "%25"))
+                // A further line of a value is set in, or it would read as a field of the caller's.
+                .map(field -> URLDecoder.decode(field, charset).replace("\n", "\n  "))
+                .collect(Collectors.joining("\n"));
     }
 
     private Optional<Key> keyOf(HttpServletRequest request) {

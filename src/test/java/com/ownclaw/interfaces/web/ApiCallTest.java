@@ -224,7 +224,9 @@ class ApiCallTest {
         String key = newKey(owner, "Logs", false);
         String address = "/api/call?api_key=" + key;
         var form = to(address).header("Content-Type", "application/x-www-form-urlencoded");
-        assertEquals(202, send(form.POST(HttpRequest.BodyPublishers.ofString("title=Disk+full\n&by=jan%40example.com&at=100% full"))).statusCode());
+        assertEquals(202, send(form.POST(HttpRequest.BodyPublishers.ofString("title=Disk+full\n&by=jan%40example.com%0Ahost%3Ddb1&at=100%+full+%C5%99"))).statusCode());
+        var czech = to(address).header("Content-Type", "application/x-www-form-urlencoded; charset=windows-1250");
+        assertEquals(202, send(czech.POST(HttpRequest.BodyPublishers.ofString("title=Pln%FD+disk"))).statusCode());
         // curl's -d calls JSON a form, too.
         assertEquals(202, send(form.POST(HttpRequest.BodyPublishers.ofString("{\"a\": \"b&c=%41\"}"))).statusCode());
         var json = to(address).header("Content-Type", "application/json");
@@ -234,9 +236,9 @@ class ApiCallTest {
                 .POST(HttpRequest.BodyPublishers.noBody()));
         assertEquals(202, empty.statusCode());
         assertEquals("waiting", JSON.readTree(empty.body()).get("status").asText());
-        assertEquals(List.of("title: Disk full\nby: jan@example.com\nat: 100% full", "{\"a\": \"b&c=%41\"}",
+        assertEquals(List.of("title=Disk full\nby=jan@example.com\n  host=db1\nat=100% full ř", "title=Plný disk", "{\"a\": \"b&c=%41\"}",
                 "{\"title\": \"Plný disk\"}", "(Nothing was sent with this call.)"), kept());
-        assertEquals(List.of("text/plain", "text/plain", "application/json", "application/xml"),
+        assertEquals(List.of("text/plain", "text/plain", "text/plain", "application/json", "application/xml"),
                 jdbc.queryForList("SELECT content_type FROM file_attachments ORDER BY rowid", String.class),
                 "the caller's own type could make a picture of it");
 
@@ -246,7 +248,7 @@ class ApiCallTest {
                 "Spring has read it: taken, it would be a call with nothing in it");
         assertEquals(415, send(to(address).POST(HttpRequest.BodyPublishers.ofByteArray(
                 "Pln\u00fd".getBytes(StandardCharsets.ISO_8859_1)))).statusCode(), "not UTF-8, and it does not say so");
-        assertEquals(4, kept().size());
+        assertEquals(5, kept().size());
     }
 
     @Test

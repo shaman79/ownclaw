@@ -562,7 +562,9 @@ public class AgentLoop {
                 cancellationService.forget(taskId);
             }
         }
-        return end(context, result, !context.episodeForgotten());
+        // Nor is a run remembered that another system's call started: every later task is shown such
+        // records as its own past, and a caller's words can be in this one.
+        return end(context, result, !context.episodeForgotten() && !OutsideText.called(context));
     }
 
     /**

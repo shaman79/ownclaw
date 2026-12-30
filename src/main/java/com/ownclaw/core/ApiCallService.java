@@ -19,7 +19,6 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -38,7 +37,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -200,8 +198,7 @@ public class ApiCallService {
     public Call accept(Key key, String text, String type) throws IOException {
         // Named and typed by code: a caller's own words stand in the file alone.
         String format = type.endsWith("json") ? "json" : type.endsWith("xml") ? "xml" : "txt";
-        String sent = text.isBlank() ? "(Nothing was sent with this call.)"
-                : type.equalsIgnoreCase("application/x-www-form-urlencoded") ? fields(text) : text;
+        String sent = text.isBlank() ? "(Nothing was sent with this call.)" : text;
         String file = files.store(key.userId(),
                 "call-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + "." + format,
                 format.equals("txt") ? "text/plain" : "application/" + format,
@@ -220,26 +217,6 @@ public class ApiCallService {
         return new Call(id, "waiting", null);
     }
 
-    /**
-     * A form's fields as plain text, a line each: percent-encoded, an address or a password in one is
-     * nothing the privacy filter knows.
-     */
-    private static String fields(String form) {
-        // curl's -d calls whatever it sends a form: JSON or XML under that name stays as it is.
-        if ("{[<".indexOf(form.strip().charAt(0)) >= 0) return form;
-        return Arrays.stream(form.split("&")).map(field -> field.strip().split("=", 2))
-                .map(field -> decoded(field[0]) + (field.length > 1 ? ": " + decoded(field[1]) : ""))
-                .collect(Collectors.joining("\n"));
-    }
-
-    private static String decoded(String text) {
-        try {
-            return URLDecoder.decode(text, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
-            return text;   // not encoded, as "100% full": it says what it says
-        }
-    }
-
     /** A call made with this key, by the id its caller was given. */
     public Optional<Call> call(Key key, String id) {
         return jdbc.query("SELECT id, status, answer FROM api_calls WHERE id = ? AND api_key_id = ?",
@@ -254,7 +231,9 @@ public class ApiCallService {
     @Scheduled(fixedDelay = 5_000L)
     public void runWaiting() {
         for (int n = unwritten.size(); n > 0; n--) write(unwritten.remove());
-        for (Key key : jdbc.query(KEYS + "k.id IN (SELECT api_key_id FROM api_calls WHERE status = 'waiting')", KEY)) {
+        // The key whose call has waited longest first: with one worker free, a busy key would keep it.
+        for (Key key : jdbc.query(KEYS + "k.id IN (SELECT api_key_id FROM api_calls WHERE status = 'waiting') ORDER BY "
+                + "(SELECT MIN(c.rowid) FROM api_calls c WHERE c.api_key_id = k.id AND c.status = 'waiting')", KEY)) {
             if (closing || !taskQueue.startsBackground()) return;
             if (!running.add(key.id())) continue;
             try {
