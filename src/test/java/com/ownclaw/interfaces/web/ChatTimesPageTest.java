@@ -39,7 +39,7 @@ class ChatTimesPageTest {
     void historyRowsShowTheirTimestamp() {
         String draw = function("drawRow");
         assertTrue(draw.contains("addProgress(m.content, m.progress, before, m.timestamp);")
-                && draw.contains("addMsg(type, m.content, m.task_id, before, m.timestamp);"), draw);
+                && draw.contains("addMsg(type, m.files ? withFiles(m.files, m.content) : m.content, m.task_id, before, m.timestamp);"), draw);
         // SQLite's datetime('now') is UTC with no zone: read as local time, every row of a chat
         // in Prague would show two hours early.
         assertTrue(function("tdTime").contains("var d = new Date(String(s).replace(' ', 'T') + 'Z');"),
@@ -58,7 +58,7 @@ class ChatTimesPageTest {
         // addMsg, and rowTime takes this page's clock for a row drawn live that says none.
         assertTrue(page.contains("drawRow({ role: 'assistant', content: content, task_id: data.taskId, "
                 + "timestamp: data.timestamp, choices: data.choices }, null);"), "a result");
-        assertTrue(function("drawRow").contains("addMsg(type, m.content, m.task_id, before, m.timestamp);"), "a result's time");
+        assertTrue(function("drawRow").contains("addMsg(type, m.files ? withFiles(m.files, m.content) : m.content, m.task_id, before, m.timestamp);"), "a result's time");
         assertTrue(page.contains("var drawnMsg = addMsg(type, content, data.taskId, null, data.timestamp);"),
                 "an answer, a system line");
         assertTrue(function("send").contains("addMsg('user', display)"),

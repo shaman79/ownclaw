@@ -66,6 +66,7 @@ public class TokenUsageTracker {
      * Get a usage summary string for display.
      */
     public String getUsageSummary(String userId) {
-        return String.format("Today: %,d tokens", getTodayUsage(userId));
+        return String.format(java.util.Locale.ROOT, "Cloud today: $%.2f, %,d tokens",
+                getTodayCost(userId), getTodayUsage(userId));
     }
 }

@@ -382,6 +382,27 @@ class ScheduledDeliveryTest {
         assertEquals(25, runs(controller.getRunHistory(request, 50L, 200).getBody()).size(), "the last page");
     }
 
+    @Test
+    @DisplayName("a run says what its cloud calls cost, its schedule and the summary what the last 30 days did; one without any says none")
+    void whatARunCost(@TempDir Path tmp) throws Exception {
+        start(tmp);
+        long id = scheduler.scheduleRecurring(USER, "ping", "0 0 3 * * *", null);
+        String run = "INSERT INTO scheduled_task_runs (task_id, user_id, description, task_type, status, agent_task_id, "
+                + "executed_at) VALUES (?, ?, 'ping', 'recurring', 'completed', ?, datetime('now', ?))";
+        jdbc.update(run, id, USER, "aaaaaaaa", "-1 day");
+        jdbc.update(run, id, USER, "bbbbbbbb", "-2 days");
+        jdbc.update(run, id, USER, "cccccccc", "-40 days");
+        String event = "INSERT INTO events (user_id, task_id, event_type, severity, summary, details) VALUES (?, ?, ?, 'info', '', ?)";
+        for (String[] call : new String[][] {{USER, "aaaaaaaa", "egress", "0.25"}, {USER, "aaaaaaaa", "egress", "0.5"},
+                {USER, "aaaaaaaa", "step", "9"}, {USER, "cccccccc", "egress", "4.5"}}) {
+            jdbc.update(event, call[0], call[1], call[2], "{\"costUsd\":" + call[3] + "}");
+        }
+        assertEquals(java.util.Arrays.asList(0.75, null, 4.5),
+                scheduler.getRunHistory(USER, -1, 0).stream().map(r -> r.get("cost_usd")).toList());
+        assertEquals(0.75, scheduler.listTasks(USER, null).getFirst().get("cost_30_days"));
+        assertEquals(0.75, scheduler.getTaskStats(USER).get("cost30Days"));
+    }
+
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> runs(Object body) {
         return (List<Map<String, Object>>) ((Map<String, Object>) body).get("runs");

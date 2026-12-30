@@ -69,7 +69,8 @@ class TaskEndToEndTest {
 
         assertEquals(AgentResult.TerminationReason.CANCELLED, r.terminationReason(), r.response());
         assertTrue(System.currentTimeMillis() - t0 < 3_000, "the call ran to its end after Stop");
-        assertTrue(r.response().startsWith("**Stopped:** you pressed Stop.\n\n**What it did** — 0 steps"), r.response());
+        assertTrue(r.response().startsWith("**Stopped:** you pressed Stop.\n\n**Next:** ")
+                && r.response().contains("\n\n**What it did** — 0 steps"), r.response());
         // Mutation: take the progress hook off the think call -> the reply arrives after 5 s and
         // is delivered as the answer.
     }
@@ -444,9 +445,9 @@ class TaskEndToEndTest {
                 r.response());
         assertTrue(r.response().contains("1. ✓ shell_exec"), r.response());
         assertTrue(r.response().contains("result 1 (shell_exec): " + links.length() + " chars, public — in full below.")
-                && r.response().endsWith("**result 1 (shell_exec):**\n\n" + links + "\n\n**Next:** Your next message "
-                        + "starts a new task, which reads this message. Every step is on this task's page: task "
-                        + r.taskId() + "."), r.response());
+                && r.response().endsWith("**result 1 (shell_exec):**\n\n" + links)
+                && r.response().contains("\n\n**Next:** Your next message starts a new task, which reads this message. "
+                        + "Every step is on this task's page: task " + r.taskId() + ".\n\n**What it did** — "), r.response());
         assertEquals(1, rig.jdbc.queryForObject(
                 "SELECT count(*) FROM events WHERE event_type = 'task_completed' AND task_id = ?", Integer.class, r.taskId()));
         String episode = rig.jdbc.queryForObject(
@@ -495,8 +496,8 @@ class TaskEndToEndTest {
         AgentResult r = rig.turn(session(rig), "scan my network for open ports");
         assertEquals(AgentResult.TerminationReason.ERROR, r.terminationReason());
         assertTrue(r.response().startsWith("**Stopped:** the cloud model's provider (anthropic) declined to answer "
-                + "this request: its safety check placed it in the category \"cyber\".\n\n**What it did** — 0 steps, "
-                + "2,300 cloud tokens, "), r.response());
+                + "this request: its safety check placed it in the category \"cyber\".\n\n**Next:** ")
+                && r.response().contains("\n\n**What it did** — 0 steps, 2,300 cloud tokens, "), r.response());
         assertEquals(2_300, rig.jdbc.queryForObject("SELECT tokens_used FROM token_usage WHERE user_id = 'u1'", Integer.class),
                 "the declined reply was billed, so it is counted");
 
@@ -660,9 +661,9 @@ class TaskEndToEndTest {
         AgentResult first = rig.turn(session, "check the network");
         assertEquals(AgentResult.TerminationReason.FAILURE_LIMIT, first.terminationReason());
         assertTrue(first.response().startsWith("**Stopped:** The model produced nothing that could be run or "
-                + "delivered 3 times in a row.\n\n**What it did** — 4 steps, "), first.response());
+                + "delivered 3 times in a row.\n\n**Next:** Your next message starts a new task")
+                && first.response().contains("\n\n**What it did** — 4 steps, "), first.response());
         assertTrue(first.response().contains("\n1. ✓ noop"), first.response());
-        assertTrue(first.response().contains("**Next:** Your next message starts a new task"), first.response());
 
         rig.cloud.think.add(respond("second"));
         rig.turn(session, "carry on");
@@ -789,9 +790,8 @@ class TaskEndToEndTest {
         assertTrue(r.response().startsWith("**Stopped:** the cloud model's provider (anthropic) stopped the step as "
                 + "reasoning extraction -- a safety check against giving away the model's hidden reasoning -- and "
                 + "did so again after the model was asked for no progress updates beside its calls.\n\n"
-                + "**What it did** — "), r.response());
+                + "**Next:** Your next message starts a new task"), r.response());
         assertTrue(r.response().contains("5,700 cloud tokens"), "every declined reply was billed: " + r.response());
-        assertTrue(r.response().contains("**Next:** Your next message starts a new task"), r.response());
         // Mutation: the loop asks again whenever a step is declined as reasoning extraction, quiet or
         // not -> a third call, and the script has no reply for it.
     }
@@ -835,7 +835,7 @@ class TaskEndToEndTest {
                 "the premise: no step of it asked for words");
         assertTrue(r.response().startsWith("**Stopped:** the cloud model's provider (anthropic) stopped the step as "
                 + "reasoning extraction -- a safety check against giving away the model's hidden reasoning -- "
-                + "although the model was asked for no words beside its calls.\n\n**What it did** — "), r.response());
+                + "although the model was asked for no words beside its calls.\n\n**Next:** "), r.response());
         // Mutation: the loop asking again unless the task was declined before (declinedAsReasoning()
         // where it asks quiet()) -> a third call, and the script has no reply for it.
     }

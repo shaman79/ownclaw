@@ -352,7 +352,10 @@ public class ScheduledTaskService {
                 """, userId, status);
         }
         return jdbc.queryForList("""
-            SELECT * FROM scheduled_tasks
+            SELECT t.*, (SELECT SUM(""" + RUN_COST + """
+                ) FROM scheduled_task_runs r WHERE r.task_id = t.id AND r.user_id = t.user_id
+                  AND r.executed_at >= datetime('now', '-30 days')) AS cost_30_days
+            FROM scheduled_tasks t
             WHERE user_id = ?
             ORDER BY CASE status
                 WHEN 'active' THEN 0
@@ -972,6 +975,16 @@ public class ScheduledTaskService {
     }
 
     /**
+     * What the cloud calls of a run {@code r} cost, as its task's page adds it up; null when it made none.
+     * The plus keeps SQLite off the index of event_type, by which it would read every cloud call
+     * there ever was for each run, and on the one of the task.
+     */
+    private static final String RUN_COST = """
+            (SELECT SUM(json_extract(e.details, '$.costUsd')) FROM events e
+             WHERE e.user_id = r.user_id AND e.task_id = r.agent_task_id AND +e.event_type = 'egress')
+            """;
+
+    /**
      * A page of the runs of all of a user's scheduled tasks, newest first.
      *
      * @param limit  how many; a negative limit is every run from {@code offset} on
@@ -979,7 +992,8 @@ public class ScheduledTaskService {
      */
     public List<Map<String, Object>> getRunHistory(String userId, long limit, long offset) {
         return jdbc.queryForList("""
-            SELECT r.*, t.cron_expression, t.next_run_at, t.max_runs,
+            SELECT r.*, """ + RUN_COST + """
+                   AS cost_usd, t.cron_expression, t.next_run_at, t.max_runs,
                    t.status as task_status
             FROM scheduled_task_runs r
             LEFT JOIN scheduled_tasks t ON r.task_id = t.id
@@ -1005,9 +1019,10 @@ public class ScheduledTaskService {
         int activeTasks = Optional.ofNullable(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM scheduled_tasks WHERE user_id = ? AND status IN ('active', 'paused')",
                 Integer.class, userId)).orElse(0);
-        long totalCloudTokens = Optional.ofNullable(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(cloud_tokens), 0) FROM scheduled_task_runs WHERE user_id = ?",
-                Long.class, userId)).orElse(0L);
+        double cost30Days = Optional.ofNullable(jdbc.queryForObject(
+                "SELECT SUM(" + RUN_COST + ") FROM scheduled_task_runs r WHERE r.user_id = ? "
+                        + "AND r.executed_at >= datetime('now', '-30 days')",
+                Double.class, userId)).orElse(0.0);
         long totalLocalTokens = Optional.ofNullable(jdbc.queryForObject(
                 "SELECT COALESCE(SUM(local_tokens), 0) FROM scheduled_task_runs WHERE user_id = ?",
                 Long.class, userId)).orElse(0L);
@@ -1016,7 +1031,7 @@ public class ScheduledTaskService {
                 "completedRuns", completedRuns,
                 "failedRuns", failedRuns,
                 "activeTasks", activeTasks,
-                "totalCloudTokens", totalCloudTokens,
+                "cost30Days", cost30Days,
                 "totalLocalTokens", totalLocalTokens
         );
     }

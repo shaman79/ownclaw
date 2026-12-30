@@ -165,11 +165,9 @@ public class CommandHandler {
             }
             case "/status" -> Optional.of(statusText());
             case "/tokens" -> {
-                String usage = usageTracker.getUsageSummary(userId);
-                Map<String, Object> detail = eventLog.tokenUsageDetailToday(userId);
-                long cloud = ((Number) detail.get("cloud_tokens")).longValue();
-                long local = ((Number) detail.get("local_tokens")).longValue();
-                yield Optional.of(String.format("%s\nCloud: %,d  |  Local: %,d", usage, cloud, local));
+                long local = ((Number) eventLog.tokenUsageDetailToday(userId).get("local_tokens")).longValue();
+                yield Optional.of(usageTracker.getUsageSummary(userId)
+                        + String.format(java.util.Locale.ROOT, "\nLocal today: %,d tokens", local));
             }
             case "/history" -> Optional.of(handleHistory(userId));
             // A /queue with a message is no command here: the chat queues the message (queued).
@@ -1031,7 +1029,7 @@ public class CommandHandler {
             String key = args.substring(7).strip().toUpperCase(Locale.ROOT);
             if (key.isEmpty()) return "Usage: `/cred delete <KEY>`";
             credentialVault.deleteCredential(userId, key);
-            return "\u274c Credential '" + key + "' deleted.";
+            return "\u2705 Credential '" + key + "' deleted.";
         }
 
         return "Usage: `/cred set <KEY> <VALUE>` | `/cred list` | `/cred delete <KEY>`";
@@ -1302,7 +1300,7 @@ public class CommandHandler {
         if (revoked.isEmpty()) {
             return "'" + skill + "' had been granted " + (keys.isEmpty() ? "nothing." : "none of those.");
         }
-        return "\u274c '" + skill + "' may no longer read: " + String.join(", ", revoked) + ".";
+        return "\u2705 '" + skill + "' may no longer read: " + String.join(", ", revoked) + ".";
     }
 
     // ── Self-repair ──

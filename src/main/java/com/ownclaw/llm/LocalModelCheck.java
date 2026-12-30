@@ -441,8 +441,8 @@ public class LocalModelCheck {
             String from = substitutedFrom;
             return new LocalStatus(true, model, true, true, true,
                     from == null
-                            ? "Ready (capabilities=" + capabilities + ")"
-                            : "Ready (capabilities=" + capabilities + ") — substituted for '" + from
+                            ? "Ready"
+                            : "Ready — substituted for '" + from
                               + "', which cannot be driven through /api/chat. Set "
                               + "OWNCLAW_EXECUTOR_MODEL to '" + model + "' to make this permanent.");
         } catch (Exception e) {

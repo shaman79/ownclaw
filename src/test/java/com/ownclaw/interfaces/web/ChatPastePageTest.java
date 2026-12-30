@@ -193,10 +193,9 @@ class ChatPastePageTest {
         assertTrue(note.contains("cloudSeesImages = cloud.seesImages !== false;"), note);
         assertTrue(page.contains("noteCloud({ seesImages: provider === 'anthropic' });"), "the settings page's provider too");
         assertTrue(note.contains("var hint = document.getElementById('hint-images'); if (hint) hint.textContent = cloudSeesImages "
-                + "? 'Images you paste or drop here — screenshots, photos (PNG, JPEG, GIF) — are shown to the cloud model"), "and the hint under the box: " + note);
-        assertTrue(page.contains("<span id=\"hint-images\">Images you paste or drop here"), "the hint's words are that span");
-        assertTrue(note.contains("'This chat\\'s cloud model is sent no images: images you paste or drop are not shown to it, "
-                + "and skills ' + 'are given them as files;"), note);
+                + "? 'Pasted or dropped images go to the cloud model as pictures, unfiltered;"), "and the hint under the box: " + note);
+        assertTrue(page.contains("<span id=\"hint-images\">Pasted or dropped images go to the cloud model"), "the hint's words are that span");
+        assertTrue(note.contains("'This chat\\'s cloud model takes no images: skills are given them as files;"), note);
         // Mutation: refresh in nameDefaults only -> the chip keeps the last chat's wording (the review's Free-to-Cheaper send).
     }
 
@@ -241,7 +240,8 @@ class ChatPastePageTest {
                 "signed out meanwhile, before the wait and after it: " + post);
         assertTrue(page.contains("fileChips.innerHTML = ''; pendingFiles = []; setConnState(false, 'Offline');"),
                 "the box's files go with the account");
-        assertTrue(page.contains("logoutBtn.addEventListener('click', function() { inputEl.value = ''; logout(); });"),
+        assertTrue(page.contains("logoutBtn.addEventListener('click', function() { if (!mayLeave()) return; "
+                + "inputEl.value = ''; logout(); });"),
                 "the click is no reason, and what was typed goes with the account");
         assertTrue(post.contains("if (notAnswering(r.status)) return again('HTTP ' + r.status);"), post);
         assertTrue(post.contains("}, function(err) { return again(err && err.message ? err.message : 'no answer'); });"), post);
@@ -299,11 +299,10 @@ class ChatPastePageTest {
     }
 
     @Test
-    @DisplayName("the hint under the box says it plainly: images pasted or dropped are shown to the cloud model, unfiltered; other files and 📎 stay private")
+    @DisplayName("the hint under the box says it plainly: images pasted or dropped are shown to the cloud model, unfiltered; other files stay private")
     void theHintSaysSo() {
-        assertTrue(page.contains("Images you paste or drop here — screenshots, photos (PNG, JPEG, GIF) — are shown to the cloud model as pictures "
-                + "(the privacy filter reads text, not pictures); other files, and anything you attach with 📎, stay private "
-                + "— switch any file on its chip before you send"),
+        assertTrue(page.contains("Pasted or dropped images go to the cloud model as pictures, unfiltered; other files stay private "
+                + "(switch any on its chip)"),
                 page.substring(page.indexOf("<div class=\"input-hint\">"), page.indexOf("<div class=\"input-hint\">") + 500));
         assertFalse(page.contains("paste or 📎 to attach files — they stay private"), "pasted images are not private");
     }

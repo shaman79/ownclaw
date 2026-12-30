@@ -30,7 +30,8 @@ class ChatHistoryPagingTest {
     private void start(Path tmp) throws Exception {
         jdbc = MigratedDatabase.at(tmp.resolve("t.db"));
         conversations = new ConversationService(jdbc);
-        controller = new ChatHistoryController(conversations, new com.ownclaw.config.OwnClawConfig());
+        controller = new ChatHistoryController(conversations, new com.ownclaw.config.OwnClawConfig(),
+                new com.ownclaw.core.TaskCancellationService());
     }
 
     /** A request as JwtAuthFilter leaves it: signed in as this user. */

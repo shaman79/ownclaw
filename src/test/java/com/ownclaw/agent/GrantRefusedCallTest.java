@@ -289,6 +289,12 @@ class GrantRefusedCallTest {
 
     // ───────────────────────── the ending ─────────────────────────
 
+    /** Of a task that did not finish: after {@code before}, and not in the record, which the page folds away. */
+    private static void assertAskedAboveTheRecord(String response, String before) {
+        int asked = response.indexOf(ASKED);
+        assertTrue(asked > response.indexOf(before) && asked < response.indexOf("**What it did**"), response);
+    }
+
     @Test
     @DisplayName("a task that ends without an answer says it too: three delegations refused in a row end it, and its ending names the skill and offers the command")
     void anEndingThatIsNoAnswer(@TempDir Path tmp) throws Exception {
@@ -298,7 +304,7 @@ class GrantRefusedCallTest {
         AgentResult r = run.rig.turn(run.session(), "mail me the report", ChatOptions.NONE);
 
         assertEquals(TerminationReason.FAILURE_LIMIT, r.terminationReason(), r.response());
-        assertTrue(r.response().endsWith(ASKED), r.response());
+        assertAskedAboveTheRecord(r.response(), "**Next:**");
         assertEquals(List.of(COMMAND), r.choices(), "named once, however often it was refused");
         assertEquals(List.of(), run.disk.launches.runs());
     }
@@ -530,7 +536,7 @@ class GrantRefusedCallTest {
         assertTrue(r.awaitingUser(), r.response());
         assertEquals(List.of("Skip the mail", "Try again later", COMMAND), r.choices(),
                 "the model's answers, none of them a command, then the one command code wrote");
-        assertTrue(r.response().endsWith(ASKED), r.response());
+        assertAskedAboveTheRecord(r.response(), "What now?");
         assertEquals(List.of(), run.grants(), "asking grants nothing");
         // Mutation: choices() without its isCommand test -> the model's /grant and /revoke are buttons too.
     }

@@ -368,10 +368,12 @@ public class TelegramBotService {
             var cmdResult = commandHandler.handle(userId, text, null);
             if (cmdResult.isPresent()) {
                 sendMessage(chatId, cmdResult.get());
-                // Session commands: send active session info
-                if (commandHandler.isSessionCommand(CommandHandler.unblanked(text))) {
-                    String sessionId = conversationService.getCurrentSession(userId);
-                    sendMessage(chatId, "\uD83D\uDCC2 Active session: " + sessionId);
+                // The list of the chats does not say which of them Telegram's messages go on in.
+                if (CommandHandler.unblanked(text).equalsIgnoreCase("/history")) {
+                    String open = conversationService.getCurrentSession(userId);
+                    conversationService.listSessions(userId, false).stream()
+                            .filter(chat -> open.equals(chat.get("id")))
+                            .forEach(chat -> sendMessage(chatId, "\uD83D\uDCC2 Open chat: " + chat.get("title")));
                 }
                 return;
             }

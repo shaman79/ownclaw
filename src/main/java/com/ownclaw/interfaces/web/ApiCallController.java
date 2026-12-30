@@ -118,7 +118,8 @@ public class ApiCallController {
     }
 
     private static ResponseEntity<?> refused() {
-        return error(401, "A valid API key is required: X-API-Key, Authorization: Bearer, or ?api_key= in the address.");
+        return error(401, "A valid API key is required. Send the key alone, it begins with ock_, as Authorization: Bearer, "
+                + "as X-API-Key, or as ?api_key= in the address. One that was replaced or deleted no longer works.");
     }
 
     private static ResponseEntity<?> error(int status, String message) {

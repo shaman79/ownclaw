@@ -610,10 +610,7 @@ public class AgentLoop {
                 choices.add(com.ownclaw.users.CredentialGrantService.grantCommand(skill, still));
             }
             if (lines.isEmpty()) return ended;
-            String said = "\n\n" + String.join("\n\n", lines);
-            return new AgentResult(ended.success(), ended.response() + said, ended.trajectory(), ended.totalSteps(),
-                    ended.totalDurationMs(), ended.terminationReason(), ended.taskId(),
-                    ended.ownerText() == null ? null : ended.ownerText() + said, choices, ended.localOnly());
+            return TaskEnding.saying(ended, "\n\n" + String.join("\n\n", lines), choices);
         } catch (RuntimeException e) {
             log.error("Task {}: could not say which skills wait for a grant: {}", context.taskId(), e.getMessage(), e);
             return ended;
@@ -3119,12 +3116,19 @@ public class AgentLoop {
         // Build compact summary line with tokens included
         StringBuilder summary = new StringBuilder();
         if (result.success()) {
-            summary.append(result.totalSteps()).append(" steps · ")
+            summary.append(result.totalSteps()).append(result.totalSteps() == 1 ? " step · " : " steps · ")
                     .append(TaskRecord.duration(result.totalDurationMs()));
         } else if (result.awaitingUser()) {
             summary.append("waiting for your answer");
         } else {
-            summary.append(result.terminationReason());
+            summary.append(switch (result.terminationReason()) {
+                case CANCELLED -> "Stopped";
+                case STALLED -> "Stopped: no progress";
+                case CONTEXT_WINDOW -> "Stopped: longer than the model can read";
+                case FAILURE_LIMIT -> "Stopped: too many failed steps";
+                case PRIVACY_BLOCKED -> "Stopped: it would have sent private data";
+                default -> "Failed";   // the answer under it says why
+            });
         }
         // The cloud as what it cost: its tokens together are mostly cache reads, at a tenth of the
         // price, and the page shows them kind by kind under this line (tokenData).
@@ -3150,6 +3154,7 @@ public class AgentLoop {
         // emitted after the task has ended (ChatStatusEmitter#ended), and a page showing another
         // chat would take it for the end of the task it is following there.
         Map<String, Object> data = new java.util.LinkedHashMap<>(tokenData(context));
+        data.put("reason", result.terminationReason().name());   // the page's ring shows how it ended
         if (context.chatSession() != null) data.put(ChatStatusEmitter.SESSION, context.chatSession());
         statusEmitter.emitForTask(userId, context.taskId(), type, summary.toString(), data);
 

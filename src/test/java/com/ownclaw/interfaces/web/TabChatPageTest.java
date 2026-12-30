@@ -139,7 +139,7 @@ class TabChatPageTest {
                     && load.contains(".catch(function(e) { if (stale()) return; clearMessages();"), loader + ": " + load);
         }
         assertTrue(function("saveSkill").contains("if (btn.isConnected) loadSkillDetail(originalSkill.name);")
-                && function("saveSettings").contains("if (btn.isConnected) loadSettings();"),
+                && function("saveSettings").contains("if (btn.isConnected) { clearMessages(); loadSettings(); }"),
                 "saved, and left meanwhile: not opened again");
         for (String view : new String[] {"switchToTaskHistory", "openTaskDetail", "switchToSettings", "switchToSkills"}) {
             assertTrue(function(view).contains("leaveShownChat(); clearMessages();"),

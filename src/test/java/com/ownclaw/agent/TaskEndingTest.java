@@ -72,10 +72,9 @@ class TaskEndingTest {
                 assertTrue(text.startsWith("a reason for NEEDS_INPUT\n\n**What it did**"), "the question stays on top: " + text);
                 assertFalse(text.contains("**Next:**"), "answering the question is what is next");
             } else {
-                assertTrue(text.startsWith("**Stopped:** a reason for " + reason + ".\n\n**What it did** — 1 step, "
-                        + "324,866 cloud tokens, "), text);
-                assertTrue(text.contains("**Next:** ") && text.endsWith(" Every step is on this task's page: task 03458f80."),
-                        reason + ": " + text);
+                assertTrue(text.startsWith("**Stopped:** a reason for " + reason + ".\n\n**Next:** "), text);
+                assertTrue(text.contains(" Every step is on this task's page: task 03458f80.\n\n**What it did** — 1 step, "
+                        + "324,866 cloud tokens, "), "what next stands before the record, which the page folds: " + text);
             }
             assertTrue(text.contains(":\n1. ✓ lan_inventory · 2.1s → result 5, 0 chars, public"), text);
             assertTrue(text.contains("\n- result 2 (openwrt_audit): " + String.format("%,d", AUDIT.length())
@@ -129,7 +128,7 @@ class TaskEndingTest {
         assertTrue(r.ownerText().startsWith(r.response()), "the owner reads the same ending, then his results");
         assertTrue(r.ownerText().contains(AgentLoop.PRIVATE_RESULT_HEADER + "**result 2 (openwrt_audit):**\n\n" + scrubbedAudit));
         assertTrue(r.ownerText().contains(AgentLoop.PRIVATE_RESULT_HEADER + "**result 4 (cat_report):**\n\n" + scrubbedAudit));
-        assertTrue(r.response().endsWith("**Next:** Your next message starts a new task, which reads this message "
+        assertTrue(r.response().contains("**Next:** Your next message starts a new task, which reads this message "
                 + "but not the private results. Every step is on this task's page: task 03458f80."), r.response());
         // Mutations: send public results to the owner only -> no inventory in the response; skip
         // the canary check -> the audit, repeated by cat_report, is in the response.
@@ -168,7 +167,7 @@ class TaskEndingTest {
         var r = TaskEnding.apply(ended(TerminationReason.STALLED, "no progress for 10m 0s"), ctx, trace);
         assertTrue(r.response().contains("**What it did** — 3 steps"), r.response());
         assertTrue(r.response().contains("- result 1 (count_unread): 1 chars, public — in full below."), r.response());
-        assertTrue(r.response().contains("**result 1 (count_unread):**\n\n3\n\n**Next:**"), r.response());
+        assertTrue(r.response().endsWith("**result 1 (count_unread):**\n\n3"), r.response());
         assertTrue(r.ownerText().endsWith(AgentLoop.PRIVATE_RESULT_HEADER + "**result 2 (imap_count):**\n\n3"), r.ownerText());
         // Mutation: "shown" as "somewhere in the text above" -> both counts are dropped.
     }
@@ -191,9 +190,7 @@ class TaskEndingTest {
         assertTrue(r.response().contains("- result 1 (imap_fetch): failed, " + traceback.length()
                 + " chars, public — shown above."), r.response());
         assertTrue(r.response().contains("- result 2 (port_probe): failed, 31 chars, public — in full below."), r.response());
-        assertTrue(r.response().endsWith("**result 2 (port_probe), failed:**\n\nconnection refused on 192.0.2.7"
-                + "\n\n**Next:** Your next message starts a new task, which reads this message. Every step "
-                + "is on this task's page: task a1b2c3d4."), r.response());
+        assertTrue(r.response().endsWith("**result 2 (port_probe), failed:**\n\nconnection refused on 192.0.2.7"), r.response());
     }
 
     @Test
@@ -393,8 +390,8 @@ class TaskEndingTest {
     void nothingRanAndSkillsKept(@TempDir Path tmp) throws Exception {
         var empty = new AgentContext("u1", "abcd1234", "x");
         var r = TaskEnding.apply(ended(TerminationReason.CANCELLED, "you pressed Stop"), empty, Map.of());
-        assertTrue(r.response().startsWith("**Stopped:** you pressed Stop.\n\n**What it did** — 0 steps, "
-                + "0 cloud tokens, "), r.response());
+        assertTrue(r.response().startsWith("**Stopped:** you pressed Stop.\n\n**Next:** ")
+                && r.response().contains("\n\n**What it did** — 0 steps, 0 cloud tokens, "), r.response());
         assertTrue(r.response().contains(": no step finished.\n\n**What it produced:** nothing."), r.response());
         assertNull(r.ownerText(), "nothing private, so one text");
 

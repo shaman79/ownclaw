@@ -12,8 +12,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * How a task ends, written by code: for a task that did not finish, why it stopped, what it did
- * (its {@link TaskRecord}), what it produced and where each result is now, and what comes next.
+ * How a task ends, written by code: for a task that did not finish, why it stopped and what comes
+ * next, then what it did (its {@link TaskRecord}), which the page folds away with all that follows
+ * it, and what it produced and where each result is now.
  * <p>
  * The ending is the task's chat row, so it is also what the next turn reads about the task and
  * what its episode stores. Each exit of the loop used to type its own sentence -- "Task was
@@ -31,6 +32,9 @@ import java.util.Set;
  * quoted in full is quoted as it was written -- a template's {{1}} is its text, not a handle.
  */
 final class TaskEnding {
+
+    /** How the task's record starts in its ending: the page folds away from here on. */
+    private static final String WHAT_IT_DID = "**What it did** — ";
 
     private TaskEnding() {}
 
@@ -52,14 +56,14 @@ final class TaskEnding {
         boolean question = r.awaitingUser();
         var ending = new StringBuilder();
         if (!question) ending.append(words("**Stopped:** " + sentence(r.response()) + "\n\n", ctx));
+        String next = next(r.terminationReason(), ctx.isUnattended());
+        if (next != null) {
+            ending.append("**Next:** ").append(next)
+                  .append(" Every step is on this task's page: task ").append(ctx.taskId()).append(".\n\n");
+        }
         ending.append(words(did(ctx, trace), ctx));
         var privateResults = new StringBuilder();
         ending.append(produced(ctx, trace, privateResults));
-        String next = next(r.terminationReason(), ctx.isUnattended());
-        if (next != null) {
-            ending.append("\n\n**Next:** ").append(next)
-                  .append(" Every step is on this task's page: task ").append(ctx.taskId()).append('.');
-        }
 
         String response = question ? words(r.response(), ctx) + "\n\n" + ending : ending.toString();
         String ownerText = question && r.ownerText() != null ? words(r.ownerText(), ctx) + "\n\n" + ending : null;
@@ -150,7 +154,7 @@ final class TaskEnding {
     private static String did(AgentContext ctx, Map<String, Object> trace) {
         int n = TaskRecord.stepCount(trace);
         String steps = TaskRecord.steps(trace);
-        return "**What it did** — " + n + (n == 1 ? " step, " : " steps, ")
+        return WHAT_IT_DID + n + (n == 1 ? " step, " : " steps, ")
                 + TaskRecord.tokens(ctx.cloudTokens(), ctx.localTokens()) + ", "
                 + TaskRecord.duration(ctx.elapsedMs())
                 + (steps.isEmpty() ? ": no step finished." : ":\n" + steps);
@@ -242,6 +246,25 @@ final class TaskEnding {
                     + "a new chat (/new) to carry on, and say there what it needs from this one.";
             default -> "Your next message" + in + " starts a new task, which reads this message.";
         };
+    }
+
+    /**
+     * An ended task's result with {@code said} for the owner to act on, and with these choices. It
+     * goes above "What it did", which the page folds away with all that follows it: under that, a
+     * skill that waits for a grant was a button with its reason out of view. A finished answer has
+     * no such part, though it can quote one: there it goes at the end.
+     */
+    static AgentResult saying(AgentResult ended, String said, java.util.List<String> choices) {
+        boolean finished = ended.terminationReason() == TerminationReason.COMPLETED;
+        return new AgentResult(ended.success(), placed(ended.response(), said, finished), ended.trajectory(),
+                ended.totalSteps(), ended.totalDurationMs(), ended.terminationReason(), ended.taskId(),
+                ended.ownerText() == null ? null : placed(ended.ownerText(), said, finished), choices,
+                ended.localOnly());
+    }
+
+    private static String placed(String text, String said, boolean finished) {
+        int record = finished ? -1 : text.indexOf("\n\n" + WHAT_IT_DID);
+        return record < 0 ? text + said : text.substring(0, record) + said + text.substring(record);
     }
 
     /** The result with these texts, and with its choices ({@link #answers}). */

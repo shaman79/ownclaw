@@ -3,6 +3,7 @@ package com.ownclaw.interfaces.web;
 import com.ownclaw.config.OwnClawConfig;
 import com.ownclaw.conversation.ChatOptions;
 import com.ownclaw.conversation.ConversationService;
+import com.ownclaw.core.TaskCancellationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,10 +25,13 @@ public class ChatHistoryController {
 
     private final ConversationService conversationService;
     private final OwnClawConfig config;
+    private final TaskCancellationService cancellationService;
 
-    public ChatHistoryController(ConversationService conversationService, OwnClawConfig config) {
+    public ChatHistoryController(ConversationService conversationService, OwnClawConfig config,
+                                 TaskCancellationService cancellationService) {
         this.conversationService = conversationService;
         this.config = config;
+        this.cancellationService = cancellationService;
     }
 
     /**
@@ -109,7 +113,7 @@ public class ChatHistoryController {
     }
 
     /**
-     * Permanently delete a chat session.
+     * Permanently delete a chat session, and stop what works in it.
      * DELETE /api/chats/{sessionId}
      * Returns the updated session list and active session so the frontend can refresh in one call.
      */
@@ -117,7 +121,11 @@ public class ChatHistoryController {
     public ResponseEntity<?> deleteSession(HttpServletRequest request,
                                            @PathVariable String sessionId) {
         String userId = (String) request.getAttribute("userId");
-        conversationService.deleteSession(userId, sessionId);
+        if (conversationService.hasChat(userId, sessionId)) {
+            // Deleted first: the stopped task's answer finds no chat, and is not delivered.
+            conversationService.deleteSession(userId, sessionId);
+            cancellationService.requestDeletedChat(userId, sessionId);
+        }
         log.info("Chat session deleted: user={}, session={}", userId, sessionId);
 
         // Return updated state so frontend can refresh sidebar without a second call

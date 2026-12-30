@@ -87,12 +87,22 @@ public class TaskCancellationService {
 
     /**
      * Stop what runs in this chat, and what waits in it -- the tasks asked there -- saying why.
-     * The other chats' work goes on.
+     * The other chats' work goes on. The Stop of a deleted chat ({@link #requestDeletedChat}) stays.
      */
     public void requestChat(String userId, String sessionId, String why) {
         if (userId != null && sessionId != null) {
-            stoppedChats.put(new ChatKey(userId, sessionId), new Stop(System.currentTimeMillis(), why));
+            stoppedChats.merge(new ChatKey(userId, sessionId), new Stop(System.currentTimeMillis(), why),
+                    (before, now) -> before.atMs() > now.atMs() ? before : now);
         }
+        onRequest.forEach(Runnable::run);
+    }
+
+    /**
+     * The chat has been deleted: what runs and waits in it stops, and so does what comes to run in
+     * it later -- a message its running task had not read, which becomes a task of its own.
+     */
+    public void requestDeletedChat(String userId, String sessionId) {
+        stoppedChats.put(new ChatKey(userId, sessionId), new Stop(Long.MAX_VALUE, "you deleted its chat"));
         onRequest.forEach(Runnable::run);
     }
 

@@ -24,8 +24,8 @@
             --text-1:      #f0f1f5;
             --text-2:      #9ca3af;
             /* Was #5c6479 — about 3.1:1 against --bg, below the 4.5:1 AA floor, and it
-               is the colour the activity trace is drawn in. #7c8499 measures ~4.9:1. */
-            --text-3:      #7c8499;
+               is the colour the activity trace is drawn in. #868ea3 keeps to it on --surface too. */
+            --text-3:      #868ea3;
             --red:         #f87171;
             --red-dim:     rgba(248,113,113,.12);
             --green:       #34d399;
@@ -41,6 +41,8 @@
         }
 
         *, *::before, *::after { margin:0; padding:0; box-sizing:border-box }
+        ::placeholder { color: var(--text-3); opacity: 1 }
+        [role="button"]:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px }
 
         body {
             font-family: var(--font);
@@ -135,7 +137,6 @@
             border-color: var(--accent);
             box-shadow: 0 0 0 3px var(--accent-glow);
         }
-        .auth-field input::placeholder { color: var(--text-3) }
 
         #auth-submit {
             width: 100%;
@@ -565,6 +566,8 @@
             border: 2px solid var(--green);
             animation: none;
         }
+        .activity-spinner.done.warn { border-color: #fbbf24 }
+        .activity-spinner.done.red { border-color: var(--red) }
 
         #activity-label {
             flex: 1;
@@ -701,7 +704,7 @@
         .stat-item { white-space: nowrap }
         .stat-item.stat-cloud { white-space: normal }
         .cloud-part { white-space: nowrap }
-        .stat-label { color: var(--text-3); opacity: .7 }
+        .stat-label { color: var(--text-3) }
         .stat-value { color: var(--text-2); font-weight: 500 }
 
         /*  Thinking indicator  */
@@ -803,6 +806,8 @@
             font-family: var(--font-mono);
         }
         .code-block-wrap { position: relative }
+        .task-ending > summary { cursor: pointer; color: var(--text-2); font-size: 12.5px; margin-top: 8px }
+        .task-ending > summary:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px }
         .copy-btn {
             position: absolute;
             top: 6px; right: 6px;
@@ -817,7 +822,7 @@
             opacity: 0;
             transition: opacity .15s, color .15s, background .15s;
         }
-        .code-block-wrap:hover .copy-btn { opacity: 1 }
+        .code-block-wrap:hover .copy-btn, .copy-btn:focus-visible { opacity: 1 }
         .copy-btn:hover { background: rgba(255,255,255,.12); color: var(--text-1) }
         .copy-btn.copied { color: var(--green); opacity: 1 }
         /* A task step's code comes folded to one line -- its language, its size, its first line --
@@ -961,7 +966,7 @@
         }
         /* On one line, ending in "..." where the box is too narrow for it: on a phone, beside three
            buttons, the steering placeholder ran on to a second line the box does not show. */
-        #input::placeholder { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+        #input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 
         #send {
             width: 36px; height: 36px;
@@ -1239,7 +1244,7 @@
             align-items: center;
             justify-content: center;
         }
-        @media (max-width: 600px) {
+        @media (max-width: 600px), (max-height: 500px) {
             #sidebar-close { display: flex }
         }
 
@@ -1263,7 +1268,6 @@
             border-color: var(--accent);
             box-shadow: 0 0 0 3px var(--accent-glow);
         }
-        #search-input::placeholder { color: var(--text-3) }
         .search-icon-wrap {
             position: relative;
         }
@@ -1654,7 +1658,7 @@
             font-size: 11px;
         }
         .task-run-tokens {
-            color: var(--accent);
+            color: var(--accent-hi);
             font-family: var(--font-mono);
             font-size: 11px;
         }
@@ -1709,6 +1713,7 @@
             margin-top: 4px;
             line-height: 1.5;
         }
+        .task-result-content.md { white-space: normal }
         .task-result-content::-webkit-scrollbar { width: 4px }
         .task-result-content::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 3px }
 
@@ -1870,6 +1875,7 @@
         /*  Task card actions  */
         .task-card-actions {
             display: flex;
+            align-items: center;
             gap: 4px;
             flex-shrink: 0;
         }
@@ -1928,11 +1934,18 @@
         .active-task-card.expanded .task-card-toggle { transform: rotate(180deg) }
 
         /*  Task edit modal  */
+        /* Both dialogs are the browser's own (showDialog): the whole window, without its frame and colours. */
+        dialog {
+            width: 100%; height: 100%;
+            max-width: none; max-height: none;
+            border: none;
+            color: inherit;
+        }
+        dialog::backdrop { background: none }
         .task-modal-overlay {
             position: fixed;
             inset: 0;
             background: rgba(0,0,0,.6);
-            z-index: 300;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -2027,10 +2040,6 @@
         }
 
         /*  Completed/inactive task cards  */
-        .active-task-card.inactive {
-            opacity: .6;
-        }
-        .active-task-card.inactive:hover { opacity: .8 }
 
         .task-empty {
             text-align: center;
@@ -2214,7 +2223,7 @@
             display: flex;
             gap: 8px;
             justify-content: flex-end;
-            margin-top: 20px;
+            margin: 20px 0 16px;
         }
         .settings-save-btn {
             padding: 9px 24px;
@@ -2236,7 +2245,7 @@
             left: 50%;
             transform: translateX(-50%);
             padding: 10px 20px;
-            background: var(--green-dim);
+            background: linear-gradient(var(--green-dim), var(--green-dim)), var(--surface);
             color: var(--green);
             border: 1px solid rgba(52,211,153,.3);
             border-radius: var(--r-sm);
@@ -2281,16 +2290,20 @@
         .account-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px }
         .account-add input { flex: 1; min-width: 140px }
         .account-add .settings-save-btn { padding: 9px 16px }
-        .api-key-form { margin-top: 14px }
-        .api-key-form textarea { min-height: 110px; margin: 8px 0 4px; resize: vertical }
+        .api-key-form { margin-top: 18px }
+        .api-key-form label { margin-top: 10px }
+        .api-key-form textarea { min-height: 110px; margin-bottom: 4px; resize: vertical }
+        .api-key-form .field-hint { margin-bottom: 6px }
         .api-key-form .answers { display: flex; gap: 8px; align-items: baseline; margin: 10px 0; font-weight: 400 }
         .api-key-form .account-btn { margin-left: 8px }
+        .api-key-row .account-actions { display: flex; gap: 8px; margin-left: auto }
+        .api-key-row .account-meta.red { color: var(--red) }
         .api-key-row .task { flex-basis: 100%; font-size: 12px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere }
         .api-key-made { margin-top: 14px; padding: 12px; border: 1px solid var(--accent); border-radius: var(--r-sm) }
         .api-key-made .copied-line { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px }
         .api-key-made code { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; color: var(--text-1) }
         .settings-toast.error {
-            background: var(--red-dim);
+            background: linear-gradient(var(--red-dim), var(--red-dim)), var(--surface);
             color: var(--red);
             border-color: rgba(248,113,113,.3);
         }
@@ -2369,6 +2382,7 @@
 
         /*  Skills view  */
         .skills-view {
+            width: 100%;
             max-width: 900px;
             margin: 0 auto;
             padding: 0 8px;
@@ -2645,7 +2659,6 @@
             position: fixed;
             inset: 0;
             background: rgba(0,0,0,.6);
-            z-index: 300;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -2693,6 +2706,25 @@
             margin-top: 6px;
         }
 
+        /*  A notice under the header (showNotice)  */
+        .notice {
+            position: fixed;
+            top: 62px; left: 10px; right: 10px;
+            width: fit-content;
+            margin: 0 auto;
+            z-index: 1000;
+            background: var(--surface);
+            border: 1px solid var(--border-mid);
+            border-radius: var(--r-sm);
+            padding: 8px 12px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            font-size: 13px;
+        }
+        /* Under the connection banner, which the loss of a connection shows with it. */
+        #elsewhere-banner { top: 124px }
+
         /*  Skills empty state  */
         .skills-empty {
             text-align: center;
@@ -2714,8 +2746,8 @@
 
             Keeping it at the very end means any future rule for #sidebar, #header or #messages
             cannot silently re-break it the same way. No !important, no new rules — only order. */
-        /*  Responsive  */
-        @media (max-width: 600px) {
+        /*  Responsive: a phone, and one on its side, which is wide but low  */
+        @media (max-width: 600px), (max-height: 500px) {
             #messages { padding: 16px 10px 12px }
             #input-area { padding: 8px 10px 14px }
             .msg.user .msg-main { max-width: 88% }
@@ -2749,6 +2781,22 @@
             .session-action-btn { width: 32px; height: 32px }
             .session-title, .session-item.pinned .session-title, .session-preview { padding-right: 68px }
             .skill-card-name { padding-right: 64px }
+            .copy-btn { opacity: 1 }
+        }
+
+        /* For a finger: nothing smaller than 32px to hit, and fields at 16px, below which an iPhone zooms the page. */
+        @media (pointer: coarse) {
+            input, textarea, .settings-field select { font-size: 16px !important }
+            .copy-btn, .file-chip-switch, .file-chip-seen, .settings-key-change-btn, .account-btn,
+            .task-card-toggle, .task-action-btn, .notice button { min-height: 32px }
+            .file-chip-remove, .task-card-toggle, .task-action-btn { min-width: 32px }
+            .file-chip-remove { height: 32px }
+            .task-card-actions { gap: 8px }
+            .task-card-toggle { line-height: 24px; text-align: center }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
         }
 
     </style>
@@ -2766,11 +2814,11 @@
         <h2 id="auth-title">Welcome back</h2>
         <div class="subtitle" id="auth-subtitle">Sign in to continue</div>
         <div class="auth-field">
-            <input type="text"     id="auth-username" placeholder="Username"  autocomplete="username">
-            <input type="password" id="auth-password" placeholder="Password"  autocomplete="current-password">
+            <input type="text"     id="auth-username" placeholder="Username" aria-label="Username"  autocomplete="username">
+            <input type="password" id="auth-password" placeholder="Password" aria-label="Password"  autocomplete="current-password">
         </div>
         <button id="auth-submit">Sign In</button>
-        <div id="auth-error"></div>
+        <div id="auth-error" role="alert"></div>
     </div>
 </div>
 
@@ -2840,7 +2888,7 @@
 
 <!--  Activity status — pinned above input, always visible during task execution  -->
 <div class="activity-wrap" id="activity-wrap" style="display:none"
-     role="status" aria-live="polite" aria-label="Agent activity">
+     role="group" aria-label="Agent activity">
     <div id="activity">
         <div id="activity-header">
             <div class="activity-spinner" id="activity-spinner"></div>
@@ -2897,7 +2945,7 @@
             </select>
         </label>
     </div>
-    <div class="input-hint"><span id="hint-keys">Enter to send &nbsp;&middot;&nbsp; Shift+Enter for new line</span> &nbsp;&middot;&nbsp; <span id="hint-images">Images you paste or drop here — screenshots, photos (PNG, JPEG, GIF) — are shown to the cloud model as pictures (the privacy filter reads text, not pictures); other files, and anything you attach with 📎, stay private — switch any file on its chip before you send</span> &nbsp;&middot;&nbsp; <strong>/help</strong> for commands</div>
+    <div class="input-hint"><span id="hint-keys">Enter to send &nbsp;&middot;&nbsp; Shift+Enter for new line</span> &nbsp;&middot;&nbsp; <span id="hint-images">Pasted or dropped images go to the cloud model as pictures, unfiltered; other files stay private (switch any on its chip)</span> &nbsp;&middot;&nbsp; <strong>/help</strong> for commands</div>
 </div>
 
     </div><!-- end #chat-main -->
@@ -2970,18 +3018,18 @@
     var tasksBtn     = document.getElementById('tasks-btn');
 
     settingsBtn.addEventListener('click', function() {
-        if (currentView === 'settings') return;
+        if (currentView === 'settings' || !mayLeave()) return;
         switchToSettings();
     });
 
     skillsBtn.addEventListener('click', function() {
-        if (currentView === 'skills') return;
+        if (currentView === 'skills' || !mayLeave()) return;
         switchToSkills();
     });
 
     tasksBtn.addEventListener('click', function() {
         // A task's detail page is also the 'tasks' view, and Tasks must lead back out of it.
-        if (currentView === 'tasks' && !messagesEl.querySelector('.task-detail')) return;
+        if (currentView === 'tasks' && !messagesEl.querySelector('.task-detail') || !mayLeave()) return;
         switchToTaskHistory();
     });
 
@@ -3078,7 +3126,7 @@
     });
 
     newChatBtn.addEventListener('click', function() {
-        if (ws && ws.readyState === 1) {
+        if (ws && ws.readyState === 1 && mayLeave()) {
             currentView = 'chat';
             document.getElementById('input-area').style.display = '';
             ws.send(JSON.stringify({ type: 'new_session', message: '' }));
@@ -3124,12 +3172,14 @@
                         '<div class="search-result-title">' + escapeHtml(r.title || 'Untitled') + '</div>' +
                         '<div class="search-result-snippet">' + safeSnippet(r.snippet) + '</div>';
                     item.addEventListener('click', function() {
+                        if (!mayLeave()) return;
                         switchToSession(r.session_id);
                         searchInput.value = '';
                         searchResults.classList.remove('visible');
                         searchResults.innerHTML = '';
                         sidebar.classList.remove('mobile-open');
                     });
+                    pressable(item);
                     searchResults.appendChild(item);
                 });
             }
@@ -3294,7 +3344,7 @@
         var offered = m.choices && m.choices.length ? m.choices : [];
         var asked = offered.some(function(c) { return String(c).trim().charAt(0) !== '/'; });
         var type = m.role === 'user' || m.role === 'system' ? m.role : asked ? 'input_request' : 'response';
-        var drawn = addMsg(type, m.content, m.task_id, before, m.timestamp);
+        var drawn = addMsg(type, m.files ? withFiles(m.files, m.content) : m.content, m.task_id, before, m.timestamp);
         if (offered.length && (type === 'input_request' || type === 'response')) addChoices(drawn, offered);
         // Named by its row, as a bubble drawn live is once its fate comes: a task still
         // running marks it read, or handed on, after a reload or a switch back too.
@@ -3450,7 +3500,7 @@
                 '</div>';
 
             item.addEventListener('click', function(e) {
-                if (e.target.closest('.session-action-btn')) return;
+                if (e.target.closest('.session-action-btn') || !mayLeave()) return;
                 if (currentView !== 'chat' || s.id !== displayedSessionId) {
                     switchToSession(s.id);
                 } else {
@@ -3459,6 +3509,7 @@
                 }
                 sidebar.classList.remove('mobile-open');
             });
+            pressable(item.querySelector('.session-title'));
 
             // Rename button
             item.querySelector('.rename').addEventListener('click', function(e) {
@@ -4117,17 +4168,21 @@
         return row;
     }
 
-    /** The same expand-on-click as a scheduled run, reachable from the keyboard as well. */
+    /** What is clicked, reached and pressed with the keyboard as well, as a button is. */
+    function pressable(el) {
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+        el.addEventListener('keydown', function(e) {
+            if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+        });
+    }
+
+    /** What opens and closes a row on a click: a scheduled run, a schedule's card, a task's step. */
     function tdToggle(runEl, header) {
-        header.setAttribute('role', 'button');
-        header.setAttribute('tabindex', '0');
+        pressable(header);
         header.setAttribute('aria-expanded', 'false');
-        function toggle() {
+        header.addEventListener('click', function() {
             header.setAttribute('aria-expanded', runEl.classList.toggle('expanded') ? 'true' : 'false');
-        }
-        header.addEventListener('click', toggle);
-        header.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
         });
     }
 
@@ -4184,7 +4239,7 @@
             '<div class="task-stat"><div class="task-stat-value">' + (stats.totalRuns || 0) + '</div><div class="task-stat-label">Total Runs</div></div>' +
             '<div class="task-stat"><div class="task-stat-value green">' + (stats.completedRuns || 0) + '</div><div class="task-stat-label">Succeeded</div></div>' +
             '<div class="task-stat"><div class="task-stat-value red">' + (stats.failedRuns || 0) + '</div><div class="task-stat-label">Failed</div></div>' +
-            '<div class="task-stat"><div class="task-stat-value">' + formatTokenCount(stats.totalCloudTokens || 0) + '</div><div class="task-stat-label">Cloud Tokens</div></div>' +
+            '<div class="task-stat"><div class="task-stat-value">' + formatUsd(stats.cost30Days) + '</div><div class="task-stat-label">Cost, 30 days</div></div>' +
             '<div class="task-stat"><div class="task-stat-value">' + formatTokenCount(stats.totalLocalTokens || 0) + '</div><div class="task-stat-label">Local Tokens</div></div>';
         container.appendChild(statsDiv);
 
@@ -4321,15 +4376,14 @@
         if (t.status !== 'running') {
             actionsHtml += '<button class="task-action-btn danger" data-action="delete" title="Delete permanently">\uD83D\uDDD1\uFE0F</button>';
         }
-        actionsHtml += '</div>';
+        actionsHtml += '<span class="task-card-toggle" aria-label="Details">\u25BC</span></div>';
 
         header.innerHTML =
             '<span class="active-task-type ' + typeClass + '">' + escapeHtml(t.task_type) + '</span>' +
             '<span class="task-status-badge ' + escapeHtml(t.status) + '">' + escapeHtml(t.status) + '</span>' +
             '<span class="active-task-desc" title="' + escapeHtml(t.description || 'Untitled task') + '">'
                     + escapeHtml(t.description || 'Untitled task') + '</span>' +
-            actionsHtml +
-            '<span class="task-card-toggle">\u25BC</span>';
+            actionsHtml;
 
         card.appendChild(header);
 
@@ -4341,8 +4395,9 @@
         var metaDiv = document.createElement('div');
         metaDiv.className = 'active-task-meta';
         metaDiv.innerHTML =
-            '<span class="task-tag">\uD83D\uDD52 Next: ' + nextRun + '</span>' +
+            (isInactive ? '' : '<span class="task-tag">\uD83D\uDD52 Next: ' + nextRun + '</span>') +
             cronStr + runsStr + maxStr +
+            (t.cost_30_days ? '<span class="task-tag" title="What its cloud calls cost in the last 30 days">' + formatUsd(t.cost_30_days) + ' in 30 days</span>' : '') +
             '<span class="task-tag">Created: ' + formatTime(t.created_at) + '</span>';
         card.appendChild(metaDiv);
 
@@ -4357,7 +4412,7 @@
         if (t.cron_expression) {
             detailHtml += '<div class="task-detail-row"><span class="task-detail-label">Schedule</span><span class="task-detail-value">' + escapeHtml(t.cron_expression) + '</span></div>';
         }
-        if (t.next_run_at) {
+        if (t.next_run_at && !isInactive) {
             var nextDate = new Date(t.next_run_at.endsWith('Z') ? t.next_run_at : t.next_run_at + 'Z');
             detailHtml += '<div class="task-detail-row"><span class="task-detail-label">Next run</span><span class="task-detail-value">' + nextDate.toLocaleString() + '</span></div>';
         }
@@ -4368,7 +4423,7 @@
         detailHtml += '<div class="task-detail-row"><span class="task-detail-label">Run count</span><span class="task-detail-value">' + (t.run_count || 0) + (t.max_runs ? ' / ' + t.max_runs : '') + '</span></div>';
         if (t.last_result) {
             detailHtml += '<div class="task-detail-row"><span class="task-detail-label">Last result</span></div>' +
-                '<div class="task-result-content">' + escapeHtml(t.last_result) + '</div>';
+                '<div class="task-result-content md">' + renderMarkdown(t.last_result) + '</div>';
         }
         if (t.last_error) {
             detailHtml += '<div class="task-detail-row"><span class="task-detail-label">Last error</span></div>' +
@@ -4378,13 +4433,11 @@
         card.appendChild(detail);
 
         // ── Event: toggle expand ──
-        header.querySelector('.task-card-toggle').addEventListener('click', function(e) {
-            e.stopPropagation();
-            card.classList.toggle('expanded');
-        });
+        tdToggle(card, header.querySelector('.task-card-toggle'));
 
         // ── Event: action buttons ──
         header.querySelectorAll('.task-action-btn').forEach(function(btn) {
+            btn.setAttribute('aria-label', btn.title);   // not the name of its emoji
             btn.addEventListener('click', function(e) {
                 e.stopPropagation();
                 var action = btn.getAttribute('data-action');
@@ -4434,12 +4487,47 @@
         });
     }
 
-    function showEditTaskModal(task) {
-        // Remove any existing modal
-        var existing = document.querySelector('.task-modal-overlay');
-        if (existing) existing.remove();
+    /** Whether a field in this element holds what was typed or chosen in it and is not saved. */
+    function edited(el) {
+        return Array.prototype.some.call(el.querySelectorAll('input, textarea, select'), function(field) {
+            if (field.type === 'password') return false;   // a browser fills in the one it saved
+            if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
+            if (field.tagName !== 'SELECT') return field.value !== field.defaultValue;
+            var before = Array.prototype.findIndex.call(field.options, function(o) { return o.defaultSelected; });
+            return field.selectedIndex !== Math.max(before, 0);
+        });
+    }
 
-        var overlay = document.createElement('div');
+    /** Asked before what is open goes with an unsaved edit in it; never when nothing was changed. */
+    function mayLeave(el) {
+        return !edited(el || messagesEl) || confirm('Leave without saving your changes?');
+    }
+
+    window.addEventListener('beforeunload', function(e) {
+        // Nor a new API key, which is not shown again.
+        if (inputEl.value.trim() || edited(messagesEl) || madeApiKeys.length) e.preventDefault();
+    });
+
+    /**
+     * Shows a dialog over the page, which nothing reaches while it is open. Escape, a click beside
+     * it and its Cancel button close it, asking first when something typed in it would be lost.
+     */
+    function showDialog(overlay, title, cancelBtn) {
+        function close() { if (mayLeave(overlay)) overlay.close(); }
+        overlay.setAttribute('aria-label', title);
+        overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+        overlay.addEventListener('cancel', function(e) { e.preventDefault(); close(); });   // a phone's Back
+        // The key itself too: a browser closes the dialog at the third Escape, whatever 'cancel' says.
+        overlay.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); close(); }
+        });
+        overlay.addEventListener('close', function() { overlay.remove(); });
+        cancelBtn.addEventListener('click', close);
+        overlay.showModal();
+    }
+
+    function showEditTaskModal(task) {
+        var overlay = document.createElement('dialog');
         overlay.className = 'task-modal-overlay';
 
         var isRecurring = task.task_type === 'recurring';
@@ -4447,13 +4535,13 @@
             '<div class="task-modal">' +
                 '<h3>\u270F\uFE0F Edit Task #' + task.id + '</h3>' +
                 '<div class="task-modal-field">' +
-                    '<label>Description</label>' +
+                    '<label for="edit-task-desc">Description</label>' +
                     '<textarea id="edit-task-desc">' + escapeHtml(task.description || '') + '</textarea>' +
                 '</div>';
         if (isRecurring) {
             modalHtml +=
                 '<div class="task-modal-field">' +
-                    '<label>Cron Expression</label>' +
+                    '<label for="edit-task-cron">Cron Expression</label>' +
                     '<input type="text" id="edit-task-cron" value="' + escapeHtml(task.cron_expression || '') + '">' +
                     '<div class="field-hint">Spring cron format: sec min hour day month weekday (e.g. 0 0 9 * * MON-FRI)</div>' +
                 '</div>';
@@ -4469,20 +4557,7 @@
         overlay.innerHTML = modalHtml;
         document.body.appendChild(overlay);
 
-        // Close on overlay click
-        overlay.addEventListener('click', function(e) {
-            if (e.target === overlay) overlay.remove();
-        });
-
-        // Close on Escape
-        var escHandler = function(e) {
-            if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', escHandler); }
-        };
-        document.addEventListener('keydown', escHandler);
-
-        document.getElementById('edit-task-cancel').addEventListener('click', function() {
-            overlay.remove();
-        });
+        showDialog(overlay, 'Edit task #' + task.id, document.getElementById('edit-task-cancel'));
 
         document.getElementById('edit-task-save').addEventListener('click', function() {
             var desc = document.getElementById('edit-task-desc').value.trim();
@@ -4515,7 +4590,7 @@
                 return r.json();
             })
             .then(function() {
-                overlay.remove();
+                overlay.close();
                 loadTaskHistory();
             })
             .catch(function(e) {
@@ -4544,7 +4619,7 @@
         var statusIcon = { completed: '\u2705', partial: '\u26A0\uFE0F', failed: '\u274C', unknown: '\u2753' }[statusClass];
         var statusTone = { completed: 'success', partial: 'warn', failed: 'error', unknown: '' }[statusClass];
         var tokenTotal = (run.cloud_tokens || 0) + (run.local_tokens || 0);
-        var tokenStr = tokenTotal > 0 ? formatTokenCount(tokenTotal) + ' tok' : '';
+        var tokenStr = run.cost_usd ? formatUsd(run.cost_usd) : tokenTotal > 0 ? formatTokenCount(tokenTotal) + ' tok' : '';
 
         // Header (clickable)
         var header = document.createElement('div');
@@ -4560,9 +4635,7 @@
             '</div>' +
             '<span class="task-run-toggle">\u25BC</span>';
 
-        header.addEventListener('click', function() {
-            runEl.classList.toggle('expanded');
-        });
+        tdToggle(runEl, header);
         runEl.appendChild(header);
 
         // Expandable details
@@ -4578,6 +4651,9 @@
             '<div class="task-detail-row"><span class="task-detail-label">Duration</span><span class="task-detail-value">' + durationStr + '</span></div>' +
             '<div class="task-detail-row"><span class="task-detail-label">Executed</span><span class="task-detail-value">' + (execDate ? execDate.toLocaleString() : '—') + '</span></div>';
 
+        if (run.cost_usd) {
+            detailsHtml += '<div class="task-detail-row"><span class="task-detail-label">Cost</span><span class="task-detail-value">' + formatUsd(run.cost_usd) + '</span></div>';
+        }
         if (run.cloud_tokens || run.local_tokens) {
             detailsHtml += '<div class="task-detail-row"><span class="task-detail-label">Tokens</span><span class="task-detail-value">' +
                 (run.cloud_tokens ? formatTokenCount(run.cloud_tokens) + ' cloud' : '') +
@@ -4596,7 +4672,7 @@
 
         if (run.result) {
             detailsHtml += '<div class="task-detail-row"><span class="task-detail-label">Result</span></div>' +
-                '<div class="task-result-content">' + escapeHtml(run.result) + '</div>';
+                '<div class="task-result-content md">' + renderMarkdown(run.result) + '</div>';
         }
 
         if (run.error) {
@@ -4778,7 +4854,7 @@
                 '<div class="field-hint">Each chat can override it next to the message box.</div>' +
             '</div>' +
             '<div class="settings-field">' +
-                '<label>Active Provider</label>' +
+                '<label for="settings-provider">Active Provider</label>' +
                 '<select id="settings-provider">' +
                     '<option value="anthropic"' + (provider === 'anthropic' ? ' selected' : '') + '>Anthropic (Claude)</option>' +
                     '<option value="openai"' + (provider === 'openai' ? ' selected' : '') + '>OpenAI</option>' +
@@ -4796,15 +4872,15 @@
                 'OpenAI' +
             '</div>' +
             '<div class="settings-field">' +
-                '<label>API Key</label>' +
+                '<label for="settings-openai-key">API Key</label>' +
                 '<div class="settings-key-input-wrap">' +
                     '<input type="text" id="settings-openai-key" value="' + escapeHtml(data.openai_api_key || '') + '" placeholder="sk-..." readonly>' +
-                    '<button class="settings-key-change-btn" id="settings-openai-key-btn">Change</button>' +
+                    '<button class="settings-key-change-btn" id="settings-openai-key-btn" aria-label="Change the OpenAI key">Change</button>' +
                 '</div>' +
                 (openaiKeySet ? '<div class="field-status ok">\u2713 Key configured</div>' : '<div class="field-status warn">Not set</div>') +
             '</div>' +
             '<div class="settings-field">' +
-                '<label>Model</label>' +
+                '<label for="settings-openai-model">Model</label>' +
                 '<input type="text" id="settings-openai-model" value="' + escapeHtml(data.openai_model || '') + '" placeholder="gpt-4o">' +
                 '<div class="field-hint">e.g. gpt-4o, gpt-4o-mini, o3-mini</div>' +
             '</div>';
@@ -4819,15 +4895,15 @@
                 'Anthropic (Claude)' +
             '</div>' +
             '<div class="settings-field">' +
-                '<label>API Key</label>' +
+                '<label for="settings-anthropic-key">API Key</label>' +
                 '<div class="settings-key-input-wrap">' +
                     '<input type="text" id="settings-anthropic-key" value="' + escapeHtml(data.anthropic_api_key || '') + '" placeholder="sk-ant-..." readonly>' +
-                    '<button class="settings-key-change-btn" id="settings-anthropic-key-btn">Change</button>' +
+                    '<button class="settings-key-change-btn" id="settings-anthropic-key-btn" aria-label="Change the Anthropic key">Change</button>' +
                 '</div>' +
                 (anthropicKeySet ? '<div class="field-status ok">\u2713 Key configured</div>' : '<div class="field-status warn">Not set</div>') +
             '</div>' +
             '<div class="settings-field">' +
-                '<label>Model</label>' +
+                '<label for="settings-anthropic-model">Model</label>' +
                 '<input type="text" id="settings-anthropic-model" value="' + escapeHtml(data.anthropic_model || '') + '" placeholder="claude-opus-5-5">' +
                 '<div class="field-hint">e.g. claude-opus-5-5, claude-sonnet-5-5</div>' +
             '</div>';
@@ -4850,11 +4926,11 @@
             (data.local_detail ? '<div class="field-hint" style="margin:-4px 0 10px">' +
                 escapeHtml(String(data.local_detail)) + '</div>' : '') +
             '<div class="settings-field">' +
-                '<label>URL</label>' +
+                '<label for="settings-ollama-url">URL</label>' +
                 '<input type="text" id="settings-ollama-url" value="' + escapeHtml(data.ollama_url || '') + '" placeholder="http://localhost:11434">' +
             '</div>' +
             '<div class="settings-field">' +
-                '<label>Model</label>' +
+                '<label for="settings-ollama-model">Model</label>' +
                 '<input type="text" id="settings-ollama-model" value="' + escapeHtml(data.ollama_model || '') + '" placeholder="qwen2.5:14b">' +
             '</div>' +
             '<div class="settings-field">' +
@@ -4882,13 +4958,13 @@
             var inp = document.getElementById('settings-openai-key');
             if (inp.readOnly) {
                 inp.readOnly = false;
-                inp.value = '';
+                inp.value = inp.defaultValue = '';
                 inp.placeholder = 'Enter new OpenAI API key';
                 inp.focus();
                 this.textContent = 'Cancel';
             } else {
                 inp.readOnly = true;
-                inp.value = data.openai_api_key || '';
+                inp.value = inp.defaultValue = data.openai_api_key || '';
                 inp.placeholder = 'sk-...';
                 this.textContent = 'Change';
             }
@@ -4898,13 +4974,13 @@
             var inp = document.getElementById('settings-anthropic-key');
             if (inp.readOnly) {
                 inp.readOnly = false;
-                inp.value = '';
+                inp.value = inp.defaultValue = '';
                 inp.placeholder = 'Enter new Anthropic API key';
                 inp.focus();
                 this.textContent = 'Cancel';
             } else {
                 inp.readOnly = true;
-                inp.value = data.anthropic_api_key || '';
+                inp.value = inp.defaultValue = data.anthropic_api_key || '';
                 inp.placeholder = 'sk-ant-...';
                 this.textContent = 'Change';
             }
@@ -4966,6 +5042,9 @@
     };
 
     function saveSettings(originalData) {
+        // The settings are drawn again once they are saved, this section with them.
+        if (edited(document.getElementById('settings-api-keys')) && !confirm('What you typed for an API key '
+                + 'is not saved yet and will be lost. Save the other settings anyway?')) return;
         var payload = {};
 
         // Time vs cost: local only is the last stop; the first two say whether the cloud runs
@@ -5040,7 +5119,7 @@
         .then(function() {
             showSettingsToast('Settings saved successfully', false);
             // Reload to reflect new masked keys and statuses
-            setTimeout(function() { if (btn.isConnected) loadSettings(); }, 600);
+            if (btn.isConnected) { clearMessages(); loadSettings(); }
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -5051,6 +5130,9 @@
 
     // API keys: what other systems call OwnClaw with (ApiKeyController).
     function apiKeysRequest(method, path, body) {
+        // A change that was not answered may have been made all the same.
+        var lost = 'No answer from OwnClaw' + (method === 'GET' ? '.' : ': this may have been done all the same. Check the list. '
+            + 'If a key you have is refused now, replace it there.');
         return fetch('/api/keys' + path, {
             method: method,
             headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Type': 'application/json' },
@@ -5060,9 +5142,9 @@
             return r.text().then(function(text) {
                 var said = null;
                 try { said = JSON.parse(text).error; } catch (e) { /* not ours: the status says it */ }
-                throw new Error(said || 'Request failed (' + r.status + ')');
+                throw new Error(r.status >= 500 ? lost : said || 'Request failed (' + r.status + ')');
             });
-        });
+        }, function() { throw new Error(lost); });
     }
 
     /**
@@ -5072,13 +5154,17 @@
     var madeApiKeys = [];
 
     /** Shows the key that this request makes, in place of one made for the same row before. */
-    function makeApiKey(name, request, section, list) {
+    function makeApiKey(name, request, section) {
         var asked = authToken; // a reply after logout or another login is dropped
         return request.then(function(data) {
             if (authToken !== asked) return;
             dropMadeApiKey(data.id);
             madeApiKeys.push({ id: data.id, name: name, key: data.key });
-            loadApiKeys(section, list);
+            return loadApiKeys(section).then(function() {
+                var box = section.querySelector('.api-key-made');
+                box.scrollIntoView({ block: 'start' });
+                box.focus({ preventScroll: true });
+            });
         });
     }
 
@@ -5095,31 +5181,52 @@
         title.appendChild(document.createTextNode('API keys for other systems'));
         section.appendChild(title);
         var about = node('div', 'settings-field');
-        about.appendChild(node('div', 'field-hint', 'With a key another system calls OwnClaw: a log service that found a '
-            + 'problem, a script, a form. OwnClaw does what you write for the key, with what the caller sent, and '
-            + 'reports in the Scheduled chat and on Telegram. What is sent goes to the cloud model, through the '
-            + 'privacy filter. The file with it is deleted once the run has ended; the record of the run can quote it.'));
+        about.appendChild(node('div', 'field-hint', 'Another system (a log service, a script, a form) calls OwnClaw with a '
+            + 'key, and OwnClaw does what you write for that key. The result comes to the Scheduled chat, and to Telegram '
+            + 'if it is linked. What the caller sends goes to the cloud model, through the privacy filter, and can stay in '
+            + 'the record of the run.'));
         section.appendChild(about);
-        var list = node('div');
-        section.appendChild(list);
+        section.appendChild(node('div', 'api-key-list'));
         var newKey = buildApiKeyForm({ name: '', task: '', answers: false }, 'Create key', function(form) {
-            return makeApiKey(form.name, apiKeysRequest('POST', '', form), section, list)
-                .then(function() { newKey.reset(); });
-        });
+            return makeApiKey(form.name, apiKeysRequest('POST', '', form), section).then(function() { newKey.reset(); });
+        }, section);
         section.appendChild(newKey);
         view.appendChild(section);
-        loadApiKeys(section, list);
+        loadApiKeys(section);
     }
 
-    function loadApiKeys(section, list) {
-        apiKeysRequest('GET', '').then(function(data) {
+    function loadApiKeys(section) {
+        var list = section.querySelector('.api-key-list');
+        return apiKeysRequest('GET', '').then(function(data) {
             section.querySelector('.status-dot').className = 'status-dot ' + (data.keys.length ? 'ok' : 'off');
             renderApiKeys(section, list, data.keys);
         }).catch(function(e) {
-            list.textContent = 'Failed to load the API keys: ' + e.message;
+            // What is on the page stays, an edit under way too.
+            list.querySelectorAll('.field-hint.unread, .api-key-made').forEach(function(el) { el.remove(); });
+            list.prepend(node('div', 'field-hint unread', 'The API keys could not be read: ' + e.message));
         }).then(function() {
             madeApiKeys.forEach(function(made) { list.prepend(buildMadeKey(made)); });
         });
+    }
+
+    /** How often a key was called, when last, and what became of that call. */
+    function showApiCalls(meta, k) {
+        meta.classList.toggle('red', k.last_status === 'failed');
+        meta.textContent = !k.calls ? 'not called yet' : 'called ' + k.calls + '\u00D7, last ' + formatTime(k.last_call_at) + ': '
+            + { waiting: 'waiting', running: 'running', done: 'run finished',
+                failed: 'run did not finish, see the Scheduled chat' }[k.last_status];
+    }
+
+    /** Brings the calls in an open API keys section up to date, and leaves the rest of it alone. */
+    function refreshApiCalls() {
+        var section = document.getElementById('settings-api-keys');
+        if (!section) return;
+        apiKeysRequest('GET', '').then(function(data) {
+            data.keys.forEach(function(k) {
+                var meta = section.querySelector('.api-key-row[data-key="' + k.id + '"] .account-meta');
+                if (meta) showApiCalls(meta, k);
+            });
+        }).catch(function(e) { console.warn('The calls of the API keys were not read again:', e.message); });
     }
 
     function renderApiKeys(section, list, keys) {
@@ -5130,80 +5237,106 @@
         keys.forEach(function(k) {
             if (editing[k.id]) { list.appendChild(editing[k.id]); return; }
             var row = node('div', 'account-row api-key-row');
+            row.dataset.key = k.id;
             row.appendChild(node('span', 'account-name', k.name));
             if (k.answers) row.appendChild(node('span', 'account-badge', 'caller reads answers'));
-            row.appendChild(node('span', 'account-meta', k.calls
-                ? 'called ' + k.calls + '\u00D7, last ' + formatTime(k.last_call_at) : 'not called yet'));
-            row.appendChild(node('span', 'account-spacer'));
+            var meta = node('span', 'account-meta');
+            showApiCalls(meta, k);
+            row.appendChild(meta);
+            var actions = node('span', 'account-actions');
+            row.appendChild(actions);
             function button(text, cls, clicked) {
                 var b = node('button', 'account-btn' + cls, text);
                 b.type = 'button';
+                b.setAttribute('aria-label', text + ': ' + k.name);
                 b.addEventListener('click', clicked);
-                row.appendChild(b);
+                actions.appendChild(b);
+            }
+            function refused(e) {
+                showSettingsToast(e.message, true);
+                loadApiKeys(section);
             }
             button('Edit', '', function() {
                 var form = buildApiKeyForm(k, 'Save', function(typed) {
                     return apiKeysRequest('PUT', '/' + k.id, typed).then(function() {
                         form.remove();
-                        loadApiKeys(section, list);
+                        return loadApiKeys(section);
+                    }).then(function() {
+                        var saved = section.querySelector('.api-key-row[data-key="' + k.id + '"] button');
+                        if (saved) saved.focus();
                     });
-                });
+                }, section);
                 form.dataset.key = k.id;
                 var cancel = node('button', 'account-btn', 'Cancel');
                 cancel.type = 'button';
-                cancel.addEventListener('click', function() { form.replaceWith(row); });
+                cancel.addEventListener('click', function() { form.replaceWith(row); loadApiKeys(section); });
                 form.appendChild(cancel);
                 row.replaceWith(form);
+                var task = form.querySelector('textarea');
+                task.style.height = task.scrollHeight + 2 + 'px';
             });
-            button('New key', '', function() {
-                if (!confirm('Make a new key for "' + k.name + '"? The one in use stops working at once.')) return;
-                makeApiKey(k.name, apiKeysRequest('POST', '/' + k.id + '/renew'), section, list)
-                    .catch(function(e) { showSettingsToast(e.message, true); });
+            button('Replace key', '', function() {
+                if (!confirm('Replace the key of "' + k.name + '"? The old one stops working at once.')) return;
+                makeApiKey(k.name, apiKeysRequest('POST', '/' + k.id + '/renew'), section).catch(refused);
             });
             button('Delete', ' danger', function() {
-                if (!confirm('Delete "' + k.name + '"? Its key stops working at once, and what was sent with it is deleted.')) return;
+                if (!confirm('Delete "' + k.name + '"? Its key stops working at once, and calls still waiting are not run. '
+                    + 'A run under way goes on.')) return;
                 apiKeysRequest('DELETE', '/' + k.id)
-                    .then(function() { dropMadeApiKey(k.id); loadApiKeys(section, list); })
-                    .catch(function(e) { showSettingsToast(e.message, true); });
+                    .then(function() { dropMadeApiKey(k.id); loadApiKeys(section); }).catch(refused);
             });
             row.appendChild(node('div', 'task', k.task));
             list.appendChild(row);
         });
+        // One whose key was deleted meanwhile too: what was typed, and the refusal in it, stay to be read.
+        Object.keys(editing).forEach(function(id) { if (!editing[id].isConnected) list.appendChild(editing[id]); });
     }
 
     /** A key's form, a new one's or an existing one's; {@code save} is handed what it holds. */
-    function buildApiKeyForm(k, does, save) {
+    function buildApiKeyForm(k, does, save, section) {
         var form = node('form', 'settings-field api-key-form');
-        var name = node('input');
-        name.placeholder = 'Name, such as the system that calls';
-        name.value = k.name;
-        var task = node('textarea');
-        task.placeholder = 'What OwnClaw does when it is called, for example: A log service reports a problem. Find its '
-            + 'cause with server_run, fix it if that is safe, and mail what you did to me@example.com with smtp_send_email.';
-        task.value = k.task;
+        form.appendChild(node('div', 'account-name', k.id ? 'Edit "' + k.name + '"' : 'Add a key'));
+        function field(label, input, value, example) {
+            input.id = 'api-key-' + (k.id || 'new') + '-' + input.tagName.toLowerCase();
+            input.defaultValue = value;
+            input.placeholder = example;
+            input.required = true;
+            var caption = node('label', '', label);
+            caption.htmlFor = input.id;
+            form.appendChild(caption);
+            form.appendChild(input);
+            return input;
+        }
+        var name = field('Name', node('input'), k.name, 'Log service');
+        var task = field('What OwnClaw does when it is called', node('textarea'), k.task,
+            'A log service reports a problem. Find its cause with server_run, fix it if that is safe, and mail what you '
+            + 'did to me@example.com with smtp_send_email.');
+        form.appendChild(node('div', 'field-hint', 'Name each skill with a Credentials tag that the run needs, spelled as on '
+            + 'the Skills page. One that is not named can be refused, because what a caller sends can hold a '
+            + 'stranger\u2019s text. That text can also influence how a named skill is used: prefer one that does a '
+            + 'single job to one that runs any command.'));
+        form.appendChild(node('div', 'field-hint', 'The run cannot ask you, and is not shown what OwnClaw remembers about '
+            + 'you: write the addresses and host names here, and what to do with a test.'));
         var answers = node('input');
         answers.type = 'checkbox';
-        answers.checked = !!k.answers;
+        answers.defaultChecked = !!k.answers;
         var answersLine = node('label', 'answers');
         answersLine.appendChild(answers);
-        answersLine.appendChild(document.createTextNode('The caller may read the answer. Each call then gets a run of its own, and whoever has the key can read what your skills and this text let them ask for.'));
-        var button = node('button', 'settings-save-btn', does);
-        form.appendChild(name);
-        form.appendChild(task);
-        form.appendChild(node('div', 'field-hint', 'Every call starts a run, a test from the other system too: say what to do '
-            + 'with one. Nobody watches the run and it cannot ask, so write everything it needs, addresses and host '
-            + 'names too: it is not shown what OwnClaw remembers about you, and looks that up only if this text says '
-            + 'memory_manage. It writes a new skill only if this text says skill_create. A skill that logs in '
-            + 'somewhere and changes things is used only if this text has its exact name, because what a caller sends can '
-            + 'hold a stranger\u2019s text. That text can still influence how a named skill is used: name one that does a '
-            + 'single job rather than one that runs any command, where you can.'));
+        answersLine.appendChild(document.createTextNode('The caller may read the answer (GET /api/call/<id>). Each call '
+            + 'then gets a run of its own, and whoever has the key can ask for anything your skills can look up.'));
         form.appendChild(answersLine);
+        var button = node('button', 'settings-save-btn', does);
         form.appendChild(button);
         form.addEventListener('submit', function(e) {
             e.preventDefault();
+            var before = form.querySelector('.task-modal-error');
+            if (before) before.remove();
             button.disabled = true;
             save({ name: name.value.trim(), task: task.value.trim(), answers: answers.checked }).catch(function(e) {
-                showSettingsToast(e.message, true);
+                var error = node('div', 'task-modal-error', e.message);
+                error.setAttribute('role', 'alert');
+                form.appendChild(error);
+                return loadApiKeys(section);
             }).then(function() { button.disabled = false; });
         });
         return form;
@@ -5212,25 +5345,27 @@
     /** A key just made, with what its caller needs, until its owner says it is copied (madeApiKeys). */
     function buildMadeKey(made) {
         var box = node('div', 'settings-field api-key-made');
+        box.tabIndex = -1;
         var address = location.origin + '/api/call';
         function line(label, text) {
             box.appendChild(node('div', 'field-hint', label));
             var copied = node('div', 'copied-line');
-            copied.appendChild(node('code', '', text));
+            var shown = node('code', '', text);
+            copied.appendChild(shown);
             var copy = node('button', 'account-btn', 'Copy');
             copy.type = 'button';
-            copy.addEventListener('click', function() {
-                navigator.clipboard.writeText(text).then(function() { copy.textContent = 'Copied!'; });
-            });
+            copy.title = label;
+            copy.addEventListener('click', function() { copyShown(shown, copy); });
             copied.appendChild(copy);
             box.appendChild(copied);
         }
-        box.appendChild(node('div', 'account-name', 'The key for ' + made.name + '. Copy it now: it is not shown again.'));
-        line('A caller that can send a header: POST to ' + address + ' with this one, or with the key as its bearer token',
-            'X-API-Key: ' + made.key);
-        line('A caller that takes nothing but an address: POST to this one. Keep it as secret as the key', address
+        box.appendChild(node('div', 'account-name', 'The key for "' + made.name + '". Copy it now: it is not shown again.'));
+        line('Address, for a POST with any JSON, XML or text', address);
+        line('Key: the token of a "Bearer token" login, or the value of a header named X-API-Key', made.key);
+        line('Only for a caller that takes nothing but an address. Keep it as secret as the key', address
             + '?api_key=' + made.key);
-        line('Try it', "curl -X POST " + address + " -H 'X-API-Key: " + made.key
+        line('Test. It starts a real run. The answer 202 says only that the call is stored: the result comes to the '
+            + 'Scheduled chat', "curl -X POST " + address + " -H 'X-API-Key: " + made.key
             + "' -H 'Content-Type: application/json' -d '{\"title\": \"Test\", \"text\": \"Only a test\"}'");
         var done = node('button', 'account-btn', 'I have copied it');
         done.type = 'button';
@@ -5240,6 +5375,26 @@
         });
         box.appendChild(done);
         return box;
+    }
+
+    /**
+     * Copies what an element shows, and says on the button how that went. A page opened without https
+     * is given no clipboard: there the text is selected and copied from the selection.
+     */
+    function copyShown(el, btn) {
+        function say(word) {
+            btn.textContent = word;
+            btn.classList.toggle('copied', word === 'Copied!');
+            setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+        }
+        function fromSelection() {
+            var folded = el.closest('.code-block-wrap.folded');   // what is not shown cannot be selected
+            if (folded) folded.querySelector('.code-toggle').click();
+            getSelection().selectAllChildren(el);
+            say(document.execCommand('copy') ? 'Copied!' : 'Selected');
+        }
+        if (!navigator.clipboard) return fromSelection();
+        navigator.clipboard.writeText(el.textContent).then(function() { say('Copied!'); }, fromSelection);
     }
 
     /** The Accounts section, last in the settings, and the settings shown; filled in by loadAccounts. */
@@ -5395,8 +5550,9 @@
         var toast = document.createElement('div');
         toast.className = 'settings-toast' + (isError ? ' error' : '');
         toast.textContent = msg;
+        toast.setAttribute('role', isError ? 'alert' : 'status');
         document.body.appendChild(toast);
-        setTimeout(function() { toast.remove(); }, 3000);
+        setTimeout(function() { toast.remove(); }, isError ? 8000 : 3000);
     }
 
     // ────────── Skills View ──────────
@@ -5644,14 +5800,14 @@
         // Description field
         detail.innerHTML +=
             '<div class="skill-field">' +
-                '<label>Description</label>' +
-                '<input type="text" id="skill-edit-desc" value="' + escapeHtml(skill.description || '') + '">' +
+                '<label for="skill-edit-desc">Description</label>' +
+                '<textarea id="skill-edit-desc" rows="6">' + escapeHtml(skill.description || '') + '</textarea>' +
             '</div>';
 
         // Timeout field
         detail.innerHTML +=
             '<div class="skill-field">' +
-                '<label>Timeout (seconds)</label>' +
+                '<label for="skill-edit-timeout">Timeout (seconds)</label>' +
                 '<input type="number" id="skill-edit-timeout" value="' + (skill.timeout || 30) + '" min="5" max="600">' +
             '</div>';
 
@@ -5670,7 +5826,7 @@
         var credsStr = (skill.requiredCredentials || []).join(', ');
         detail.innerHTML +=
             '<div class="skill-field">' +
-                '<label>Required Credentials</label>' +
+                '<label for="skill-edit-creds">Required Credentials</label>' +
                 '<input type="text" id="skill-edit-creds" value="' + escapeHtml(credsStr) + '" placeholder="e.g. API_KEY, SECRET">' +
                 '<div class="field-hint">Comma-separated credential keys</div>' +
             '</div>';
@@ -5679,15 +5835,15 @@
         var pkgsStr = (skill.systemPackages || []).join(', ');
         detail.innerHTML +=
             '<div class="skill-field">' +
-                '<label>System Packages</label>' +
+                '<label for="skill-edit-pkgs">System Packages</label>' +
                 '<input type="text" id="skill-edit-pkgs" value="' + escapeHtml(pkgsStr) + '" placeholder="e.g. poppler-utils, tesseract-ocr">' +
-                '<div class="field-hint">Comma-separated system packages for container sandbox</div>' +
+                '<div class="field-hint">Comma-separated. A note of what the skill needs from the system: OwnClaw installs none of it</div>' +
             '</div>';
 
         // Requirements
         detail.innerHTML +=
             '<div class="skill-field">' +
-                '<label>Requirements (pip)</label>' +
+                '<label for="skill-edit-reqs">Requirements (pip)</label>' +
                 '<textarea id="skill-edit-reqs" rows="3" style="font-family:var(--font-mono);font-size:12px;resize:vertical">' + escapeHtml(skill.requirements || '') + '</textarea>' +
                 '<div class="field-hint">One package per line, e.g. requests==2.31.0</div>' +
             '</div>';
@@ -5700,7 +5856,7 @@
         codeSection.innerHTML =
             '<div class="skill-code-section">' +
                 '<div class="skill-code-label">\uD83D\uDC0D skill.py</div>' +
-                '<textarea class="skill-code-editor" id="skill-edit-code" spellcheck="false">' + escapeHtml(skill.code || '') + '</textarea>' +
+                '<textarea class="skill-code-editor" id="skill-edit-code" aria-label="Code of the skill" spellcheck="false">' + escapeHtml(skill.code || '') + '</textarea>' +
             '</div>';
         view.appendChild(codeSection);
 
@@ -5741,7 +5897,7 @@
 
         // ── Wire events ──
         document.getElementById('skill-back-btn').addEventListener('click', function() {
-            loadSkills();
+            if (mayLeave()) loadSkills();
         });
 
         document.getElementById('skill-run-btn').addEventListener('click', function() {
@@ -5758,9 +5914,12 @@
             saveSkill(skill);
         });
 
-        // Tab key support in code editor
+        // Tab indents in the code editor; Shift+Tab leaves it, as does Tab after Escape.
+        var leaving = false;
+        document.getElementById('skill-edit-code').addEventListener('focus', function() { leaving = false; });
         document.getElementById('skill-edit-code').addEventListener('keydown', function(e) {
-            if (e.key === 'Tab') {
+            if (e.key === 'Escape') leaving = true;
+            if (e.key === 'Tab' && !e.shiftKey && !leaving) {
                 e.preventDefault();
                 var start = this.selectionStart;
                 var end = this.selectionEnd;
@@ -5821,7 +5980,7 @@
         .then(function(data) {
             showSettingsToast(data.message || 'Skill saved', false);
             // Reload detail to reflect changes
-            setTimeout(function() { if (btn.isConnected) loadSkillDetail(originalSkill.name); }, 600);
+            if (btn.isConnected) loadSkillDetail(originalSkill.name);
         })
         .catch(function(e) {
             showSettingsToast(e.message, true);
@@ -5859,11 +6018,8 @@
         })
         .then(okJson)
         .then(function(skill) {
-            // Build modal
-            var existing = document.querySelector('.skill-run-overlay');
-            if (existing) existing.remove();
-
-            var overlay = document.createElement('div');
+            if (document.querySelector('dialog')) return;   // of the first click of two
+            var overlay = document.createElement('dialog');
             overlay.className = 'skill-run-overlay';
 
             var params = skill.parameters || {};
@@ -5878,7 +6034,7 @@
                 fieldsHtml +=
                     '<div class="task-modal-field">' +
                         '<label>' + escapeHtml(key) + required + ' <span style="color:var(--text-3);font-weight:400">(' + escapeHtml(pType) + ')</span></label>' +
-                        '<input type="text" class="skill-run-param" data-param="' + escapeHtml(key) + '" placeholder="' + escapeHtml(pDesc) + '">' +
+                        '<input type="text" aria-label="' + escapeHtml(key) + '" class="skill-run-param" data-param="' + escapeHtml(key) + '" placeholder="' + escapeHtml(pDesc) + '">' +
                     '</div>';
             });
 
@@ -5900,18 +6056,7 @@
 
             document.body.appendChild(overlay);
 
-            // Close handlers
-            overlay.addEventListener('click', function(e) {
-                if (e.target === overlay) overlay.remove();
-            });
-            var escHandler = function(e) {
-                if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', escHandler); }
-            };
-            document.addEventListener('keydown', escHandler);
-
-            document.getElementById('skill-run-cancel').addEventListener('click', function() {
-                overlay.remove();
-            });
+            showDialog(overlay, 'Test run of ' + name, document.getElementById('skill-run-cancel'));
 
             document.getElementById('skill-run-execute').addEventListener('click', function() {
                 var runBtn = this;
@@ -5923,6 +6068,7 @@
                 overlay.querySelectorAll('.skill-run-param').forEach(function(inp) {
                     var val = inp.value.trim();
                     if (val) runParams[inp.getAttribute('data-param')] = val;
+                    inp.defaultValue = inp.value;   // used, so nothing is lost with it
                 });
 
                 var resultDiv = document.getElementById('skill-run-result');
@@ -6098,22 +6244,29 @@
     }
 
     //  Activity log 
+    pressable(activityHeader);
     activityHeader.addEventListener('click', function() {
-        activityOpen = !activityOpen;
-        activityStepsEl.classList.toggle('visible', activityOpen);
-        activityStats.classList.toggle('visible', activityOpen);
-        activityToggle.classList.toggle('open', activityOpen);
+        var open = !activityStepsEl.classList.contains('visible');
+        // Kept for the next task only when chosen of a running one: an ended one's are folded anyway.
+        if (!activitySpinner.classList.contains('done')) activityOpen = open;
+        openSteps(open);
     });
+
+    /** The strip's steps and counters shown under its line, or folded away. */
+    function openSteps(open) {
+        activityStepsEl.classList.toggle('visible', open);
+        activityStats.classList.toggle('visible', open);
+        activityToggle.classList.toggle('open', open);
+        activityHeader.setAttribute('aria-expanded', String(open));
+    }
 
     function showActivity(text, detailData) {
         hideLiveLine();
         activityWrap.style.display = 'block';
         // Reflect the open state on the panel itself, so a default-open trace is actually
         // rendered rather than only being marked open in a variable.
-        activityStepsEl.classList.toggle('visible', activityOpen);
-        activityStats.classList.toggle('visible', activityOpen);
-        activityToggle.classList.toggle('open', activityOpen);
-        activitySpinner.classList.remove('done');
+        openSteps(activityOpen);
+        activitySpinner.classList.remove('done', 'warn', 'red');
         activityLabel.textContent = text;
         activityStepList.forEach(function(s) { s.classList.remove('latest'); });
         var step = document.createElement('div');
@@ -6128,6 +6281,7 @@
             detailEl.className = 'step-detail';
             detailEl.innerHTML = buildDetailHtml(detailData);
             step.appendChild(detailEl);
+            pressable(step.querySelector('.step-dot + span'));
             step.addEventListener('click', function(e) {
                 e.stopPropagation();
                 var isOpen = detailEl.classList.contains('visible');
@@ -6206,7 +6360,6 @@
             statCloud.textContent = d.cloudTokens ? d.cloudTokens.toLocaleString() + ' tokens' : '0';
         }
         if (d.localTokens != null) statLocal.textContent = d.localTokens.toLocaleString();
-        activityStats.classList.add('visible');
     }
 
     /** PROGRESS updates: overwrite the last step's text + label instead of adding a new step. */
@@ -6275,7 +6428,8 @@
             if (activityWrap.style.display !== 'block') {
                 activityWrap.style.display = 'block';
                 activityLabel.textContent = outcome ? 'Last task' : 'Working...';
-                if (outcome) doneActivity();
+                if (outcome) doneActivity(tdOutcome(outcome, steps.length - ok).tone || 'green');
+                else openSteps(activityOpen);
             }
             updateStats({ totalSteps: steps.length, successCount: ok, cloudTokens: cloud, cloud: cloudUse, localTokens: local });
             updateTokens({ cloudTokens: cloud, cloud: cloudUse, localTokens: local });
@@ -6301,13 +6455,35 @@
         activityTokens.textContent = parts.join(' + ');
     }
 
-    function doneActivity() {
+    /**
+     * The task has ended: its steps fold into the strip's line, which opens them again, until the
+     * next message is sent. Open, they left the answer 40px on a phone on its side.
+     *
+     * @param tone 'red' for a task that failed, 'warn' for one that waits for an answer or had a
+     *             step that failed, 'green'; none where the task's own status has said it
+     */
+    function doneActivity(tone) {
         activitySpinner.classList.add('done');
+        if (tone) {
+            activitySpinner.classList.toggle('red', tone === 'red');
+            activitySpinner.classList.toggle('warn', tone === 'warn');
+        }
         activityStepList.forEach(function(s) { s.classList.remove('latest'); });
-        // The trace used to be deleted eight seconds after the task finished — which is
-        // roughly when you would start reading it, and is the only record there was: the
-        // steps are rendered here and nowhere else in the client. It now stays until the
-        // next message is sent, where resetActivity clears it.
+        openSteps(false);
+    }
+
+    /** How the task of this ending status ended, as doneActivity's tone: the one its page shows. */
+    function endedTone(sub, data) {
+        if (data && data.reason) return tdOutcome(data, data.totalSteps - data.successCount).tone;
+        return sub === 'failed' ? 'red' : sub === 'need_input' ? 'warn' : 'green';
+    }
+
+    /** What the scheduler says, and a warning: news, which leaves the strip of an ended task as it ended. */
+    function showNews(content, detail) {
+        if (!activitySpinner.classList.contains('done')) return showActivity(content, detail);
+        activityLabel.textContent = content;
+        // A command's reply ends the strip too, and hides it.
+        activityWrap.style.display = 'block';
     }
 
     /** Immediately reset the activity bar to a clean state (new/switch session). */
@@ -6322,16 +6498,14 @@
     function resetActivity() {
         traceTaskId = null;
         activityWrap.style.display = 'none';
-        activitySpinner.classList.remove('done');
+        activitySpinner.classList.remove('done', 'warn', 'red');
         activityLabel.textContent = 'Working...';
         activityTokens.textContent = '';
         activityElapsed.textContent = '';
         activityStepsEl.innerHTML = '';
         activityStepList = [];
         hideLiveLine();
-        activityToggle.classList.remove('open');
-        activityStepsEl.classList.remove('visible');
-        activityStats.classList.remove('visible');
+        openSteps(false);
         statSteps.textContent = '0';
         statSuccess.textContent = '0';
         statFail.textContent = '0';
@@ -6370,8 +6544,9 @@
         if (data.data.totalSteps != null) updateStats(data.data);
         if (sub === 'live') showLive(data.data.live, content);
         else if (sub === 'progress') updateActivity(content);
+        else if (sub === 'scheduled' || sub === 'warning') showNews(content, null);
         else showActivity(content, data.data.category ? data.data : null);
-        if (sub === 'completed' || sub === 'failed' || sub === 'need_input') doneActivity();
+        if (sub === 'completed' || sub === 'failed' || sub === 'need_input') doneActivity(endedTone(sub, data.data));
     }
 
 
@@ -6474,7 +6649,7 @@
     }
 
     function enterChat() {
-        authOverlay.classList.add('hidden');
+        signInShown(false);
         connect();
     }
 
@@ -6497,7 +6672,12 @@
             throw new Error('Session expired — please log in again.');
         }
         if (!r.ok) {
-            throw new Error('Request failed: HTTP ' + r.status + (r.statusText ? ' ' + r.statusText : ''));
+            return r.text().then(function(text) {
+                var said = null;
+                try { said = JSON.parse(text).error; } catch (e) { /* not ours: the status says it */ }
+                throw new Error(typeof said === 'string' ? said
+                        : 'Request failed: HTTP ' + r.status + (r.statusText ? ' ' + r.statusText : ''));
+            });
         }
         return r.json();
     }
@@ -6534,6 +6714,14 @@
      * lost the conversation. The usual cause is a token past its 30-day life, and the owner has
      * no way to tell that from a fault.
      */
+    /** The sign-in screen over the page, which nothing reaches meanwhile, or gone. */
+    function signInShown(shown) {
+        authOverlay.classList.toggle('hidden', !shown);
+        // A notice stands above it: OwnClaw was updated.
+        document.querySelectorAll('body > :not(#auth-overlay):not(.notice)').forEach(function(el) { el.inert = shown; });
+    }
+    signInShown(true);
+
     function logout(reason) {
         authToken = null;
         localStorage.removeItem('ownclaw_token');
@@ -6567,7 +6755,8 @@
         setConnState(false, 'Offline');
         hideConnBanner();
         resetActivity();
-        authOverlay.classList.remove('hidden');
+        document.querySelectorAll('dialog').forEach(function(d) { d.remove(); });
+        signInShown(true);
         authLoading.style.display = 'none';
         authBox.style.display = 'block';
         authUsername.value = '';
@@ -6593,7 +6782,11 @@
     authUsername.addEventListener('keydown', function(e) { if (e.key === 'Enter') authPassword.focus(); });
     // What was typed goes with the account too -- not when the session merely ended (refused): then
     // it is still there after the sign-in.
-    logoutBtn.addEventListener('click', function() { inputEl.value = ''; logout(); });
+    logoutBtn.addEventListener('click', function() {
+        if (!mayLeave()) return;
+        inputEl.value = '';
+        logout();
+    });
 
     /** The account a sign-in's token is for, null when it cannot be read. */
     function accountOf(token) {
@@ -6645,33 +6838,13 @@
      * reconnect: with chats working side by side, one spun on for every answer elsewhere.
      */
     function showElsewhere(text, sessionId) {
-        var bar = document.getElementById('elsewhere-banner');
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'elsewhere-banner';
-            bar.setAttribute('role', 'status');
-            // Under the connection banner, which the loss of a connection shows with it.
-            bar.style.cssText = 'position:fixed;top:124px;left:50%;transform:translateX(-50%);z-index:1000;'
-                    + 'background:var(--surface);border:1px solid var(--border-mid);border-radius:8px;'
-                    + 'padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:13px';
-            var line = document.createElement('span');
-            var open = document.createElement('button');
-            open.textContent = 'Open';
-            open.addEventListener('click', function() {
-                var chat = bar.dataset.sessionId;
-                bar.remove();
-                if (ws && ws.readyState === 1) switchToSession(chat);
-                else { ensureChatView(); loadSessionMessages(chat); }
-            });
-            var close = document.createElement('button');
-            close.textContent = '\u00d7';
-            close.setAttribute('aria-label', 'Dismiss');
-            close.addEventListener('click', function() { bar.remove(); });
-            bar.appendChild(line);
-            bar.appendChild(open);
-            bar.appendChild(close);
-            document.body.appendChild(bar);
-        }
+        var bar = document.getElementById('elsewhere-banner') || showNotice('elsewhere-banner', 'Open', function() {
+            if (!mayLeave()) return;
+            var chat = bar.dataset.sessionId;
+            bar.remove();
+            if (ws && ws.readyState === 1) switchToSession(chat);
+            else { ensureChatView(); loadSessionMessages(chat); }
+        });
         bar.dataset.sessionId = sessionId;
         bar.firstChild.textContent = text;
     }
@@ -6684,20 +6857,25 @@
 
     function showUpdated() {
         if (document.getElementById('updated-banner')) return;
-        var bar = document.createElement('div');
-        bar.id = 'updated-banner';
+        showNotice('updated-banner', 'Reload', function() { location.reload(); })
+            .firstChild.textContent = 'OwnClaw has been updated. Reload to use the new version.';
+    }
+
+    /** A notice under the header: its text, the one thing to do about it, and a button that dismisses it. */
+    function showNotice(id, does, act) {
+        var bar = node('div', 'notice');
+        bar.id = id;
         bar.setAttribute('role', 'status');
-        bar.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:1000;'
-                + 'background:var(--surface);border:1px solid var(--border-mid);border-radius:8px;'
-                + 'padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:13px';
-        var text = document.createElement('span');
-        text.textContent = 'OwnClaw has been updated. Reload to use the new version.';
-        var reload = document.createElement('button');
-        reload.textContent = 'Reload';
-        reload.addEventListener('click', function() { location.reload(); });
-        bar.appendChild(text);
-        bar.appendChild(reload);
+        bar.appendChild(node('span'));
+        var button = node('button', 'account-btn', does);
+        button.addEventListener('click', act);
+        bar.appendChild(button);
+        var close = node('button', 'account-btn', '\u00d7');
+        close.setAttribute('aria-label', 'Dismiss');
+        close.addEventListener('click', function() { bar.remove(); });
+        bar.appendChild(close);
         document.body.appendChild(bar);
+        return bar;
     }
 
     //  WebSocket 
@@ -6738,7 +6916,11 @@
         startHeartbeat();
         beat();
     }
-    document.addEventListener('visibilitychange', function() { if (!document.hidden) checkLine(); });
+    document.addEventListener('visibilitychange', function() {
+        if (document.hidden) return;
+        checkLine();
+        refreshApiCalls();
+    });
     window.addEventListener('online', checkLine);
 
     /**
@@ -6839,7 +7021,16 @@
                     // its own chat and names it in what it sends, so another tab's switch moves
                     // nothing here -- it used to take this one along, as the account had one open
                     // chat and what was typed here was filed in it.
-                    refreshSessionList();
+                    refreshSessionList().then(function() {
+                        // Not in it any more: deleted in another window, and what worked in it has ended.
+                        if (displayedSessionId && sessionListEl.querySelector('.session-item')
+                                && !sessionListEl.querySelector('[data-session-id="' + CSS.escape(displayedSessionId) + '"]')
+                                && thinkingEl.classList.contains('active')) {
+                            setThinking(false);
+                            doneActivity();
+                            activeTaskId = null;
+                        }
+                    });
                 } else if (type === 'fate') {
                     // What became of a message this page sent: handed to the running task, or
                     // queued. Said under its bubble, which is named by its row from now on. Of one
@@ -6944,6 +7135,7 @@
                     // to click: the command its task's ending wrote for a skill that waits for a
                     // grant is a button under it, as under an answer -- it was text alone, to type.
                     if (type === 'result') {
+                        refreshApiCalls();
                         if (currentView === 'chat' && data.sessionId === displayedSessionId) {
                             drawRow({ role: 'assistant', content: content, task_id: data.taskId,
                                       timestamp: data.timestamp, choices: data.choices }, null);
@@ -7051,7 +7243,7 @@
             } else {
                 showActivity(content, null);
                 setThinking(false);
-                doneActivity();
+                doneActivity(endedTone(sub, data.data));
                 activeTaskId = null;
             }
         } else if (sub === 'scheduled' || sub === 'warning') {
@@ -7064,7 +7256,7 @@
             // it, for the full 15-minute safety timeout, after every single recurring
             // task.
             resetThinkingSafetyTimer();   // no-op when idle; keeps the watchdog fresh otherwise
-            showActivity(content, detail);
+            showNews(content, detail);
         } else if (sub === 'live') {
             // A model call's live state, in place of the one before it: the work goes on.
             setThinking(true);
@@ -7299,7 +7491,20 @@
 
             var body = document.createElement('div');
             body.className = 'msg-body md';
-            body.innerHTML = renderMarkdown(text);
+            // How a task ended (TaskEnding): why and what next, or its question, then what it did and
+            // produced, whole, one click away. Drawn open, the end of that was in view and the reason was not.
+            var did = String(text).search(/\n\n\*\*What it did\*\* — \d+ steps?, /);
+            // Within a code block it is a quote of one, in an answer that goes on after it.
+            if (did >= 0 && text.substring(0, did).split('```').length % 2 === 0) did = -1;
+            body.innerHTML = renderMarkdown(did < 0 ? text : text.substring(0, did));
+            if (did >= 0) {
+                var rest = node('details', 'task-ending');
+                rest.appendChild(node('summary', '', 'What it did and what it produced'));
+                var record = node('div');
+                record.innerHTML = renderMarkdown(text.substring(did));
+                rest.appendChild(record);
+                body.appendChild(rest);
+            }
             body.querySelectorAll('pre').forEach(wrapCodeBlock);
             main.appendChild(body);
 
@@ -7668,12 +7873,7 @@
         btn.className = 'copy-btn';
         btn.textContent = 'Copy';
         btn.onclick = function() {
-            var code = pre.querySelector('code');
-            navigator.clipboard.writeText(code ? code.textContent : pre.textContent).then(function() {
-                btn.textContent = 'Copied!';
-                btn.classList.add('copied');
-                setTimeout(function() { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
-            });
+            copyShown(pre.querySelector('code') || pre, btn);
         };
         btn.type = 'button';
         if (!folded) { wrapper.appendChild(btn); return; }
@@ -8119,12 +8319,8 @@
         cloudSeesImages = cloud.seesImages !== false;
         var hint = document.getElementById('hint-images');
         if (hint) hint.textContent = cloudSeesImages
-                ? 'Images you paste or drop here — screenshots, photos (PNG, JPEG, GIF) — are shown to the cloud model as '
-                    + 'pictures (the privacy filter reads text, not pictures); other files, and anything you attach with 📎, '
-                    + 'stay private — switch any file on its chip before you send'
-                : 'This chat\'s cloud model is sent no images: images you paste or drop are not shown to it, and skills '
-                    + 'are given them as files; other files, and anything you attach with 📎, stay private — switch any '
-                    + 'file on its chip before you send';
+                ? 'Pasted or dropped images go to the cloud model as pictures, unfiltered; other files stay private (switch any on its chip)'
+                : 'This chat\'s cloud model takes no images: skills are given them as files; other files stay private (switch any on its chip)';
         refreshSeen();
     }
 
@@ -8295,7 +8491,7 @@
         var link = waitingLink();
         if (!link || !authToken || !ws || ws.readyState !== 1 || !displayedSessionId) return;
         // Drawn again, in the chat view, and then here again.
-        if (currentView !== 'chat') { switchToSession(displayedSessionId); return; }
+        if (currentView !== 'chat') { if (mayLeave()) switchToSession(displayedSessionId); return; }
         var shaped = linkTextOf(link.task);
         var refused = !shaped.text
                 ? 'A link asked to put a message in the box that cannot be shown there, so nothing was put in it.'
@@ -8506,7 +8702,10 @@
     function send(queued, choice) {
         var picked = typeof choice === 'string';
         var text = picked ? choice : inputEl.value.trim();
-        if (!text) return;
+        if (!text) {
+            if (pendingFiles.length) showSettingsToast('Write what to do with the file, then send.', true);
+            return;
+        }
         // Say so instead of doing nothing. The socket can be closed for up to 30 seconds while
         // reconnect backoff climbs, and this used to return silently: the text stayed in the
         // box, nothing was sent, and nothing explained why. Indistinguishable from the app
@@ -8530,10 +8729,7 @@
 
         // Show attached file names in the user message bubble
         var display = text;
-        if (files.length > 0) {
-            var names = files.map(function(f) { return '📎 ' + f.name; });
-            display = names.join('\n') + '\n' + text;
-        }
+        if (files.length > 0) display = withFiles(files.map(function(f) { return f.name; }), text);
         // A slash text is drawn by the server's echo, as it read it: "/cred set KEY VALUE" comes
         // back with the value masked (CommandHandler.displayed). Drawn here it stayed as typed.
         var clientId = 'm' + (++sentCount);
@@ -8566,6 +8762,11 @@
             resetActivity();
         }
         setThinking(true);
+    }
+
+    /** A message as its bubble shows it: the names of the files sent with it, then its text. */
+    function withFiles(names, text) {
+        return names.map(function(name) { return '📎 ' + name + '\n'; }).join('') + text;
     }
 
     /** Say under a bubble this page drew what became of its message. */

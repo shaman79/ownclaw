@@ -37,7 +37,7 @@ class ChatOptionsApiTest {
         var config = new OwnClawConfig();
         config.getMentor().setPreferCost(false);
         config.getMentor().setThinkingEffort("medium");
-        var controller = new ChatHistoryController(conversations, config);
+        var controller = new ChatHistoryController(conversations, config, new com.ownclaw.core.TaskCancellationService());
         String chat = conversations.createSession("u1", "Network");
         var json = new ObjectMapper();
 
@@ -67,7 +67,7 @@ class ChatOptionsApiTest {
         for (String provider : new String[]{"anthropic", "openai"}) {
             var config = new OwnClawConfig();
             config.getMentor().setProvider(provider);
-            var controller = new ChatHistoryController(conversations, config);
+            var controller = new ChatHistoryController(conversations, config, new com.ownclaw.core.TaskCancellationService());
             String chat = conversations.createSession("u2", "Images");
             Map<?, ?> body = json.readValue(json.writeValueAsString(
                     controller.getMessages(as("u2"), chat, null, 50).getBody()), Map.class);

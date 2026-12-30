@@ -447,7 +447,7 @@ public class ConversationService {
      * content. A progress row comes with its header as data ({@link #saveProgress}), as it came
      * live; one from before the header was kept has none, and shows its content as it is. Each
      * row comes with its id, as a live frame names it: the page marks a message the running task
-     * has read, or handed on, by its row.
+     * has read, or handed on, by its row. A message sent with files comes with their names.
      *
      * @param before the id of the row the page ends before, or null for the newest rows
      * @param limit  how many rows the page holds at most, or null for every row before
@@ -460,7 +460,10 @@ public class ConversationService {
             SELECT id, role, COALESCE(private_content, content) AS content, timestamp,
                    CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.taskId') END AS task_id,
                    CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.progress') END AS progress,
-                   CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.choices') END AS choices
+                   CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.choices') END AS choices,
+                   (SELECT json_group_array(f.original_name) FROM message_attachments m
+                    JOIN file_attachments f ON f.id = m.file_id AND f.user_id = conversations.user_id
+                    WHERE m.message_id = conversations.id HAVING COUNT(*) > 0) AS files
             FROM conversations
             WHERE user_id = ? AND session_id = ? AND role != 'status'
               AND (? IS NULL OR (timestamp, rowid) <
@@ -473,16 +476,17 @@ public class ConversationService {
         Collections.reverse(rows);
         for (var row : rows) {
             if (row.get("progress") instanceof String header) row.put("progress", headerOf(header));
-            if (row.get("choices") instanceof String choices) row.put("choices", choicesOf(choices));
+            if (row.get("choices") instanceof String choices) row.put("choices", listOf(choices));
+            if (row.get("files") instanceof String files) row.put("files", listOf(files));
         }
         return new Page(rows, hasMore);
     }
 
-    /** A question's choices, as the JSON they were saved as; null when it does not read as a list. */
-    private static JsonNode choicesOf(String json) {
+    /** A question's choices or a message's files, as the JSON they are read as; null when that is no list. */
+    private static JsonNode listOf(String json) {
         try {
-            JsonNode choices = JSON.readTree(json);
-            return choices.isArray() ? choices : null;
+            JsonNode list = JSON.readTree(json);
+            return list.isArray() ? list : null;
         } catch (JsonProcessingException e) {
             return null;
         }

@@ -391,10 +391,7 @@ public class SkillSelfRepair {
             // other commands are (AgentLoop#grantsAsked): written here, by code, never by a model.
             var offered = new ArrayList<>(ended.choices());
             for (Found f : found.values()) lines.add(take(ctx, f, offered));
-            String said = "\n\n" + String.join("\n\n", lines);
-            return new AgentResult(ended.success(), ended.response() + said, ended.trajectory(), ended.totalSteps(),
-                    ended.totalDurationMs(), ended.terminationReason(), ended.taskId(),
-                    ended.ownerText() == null ? null : ended.ownerText() + said, offered, ended.localOnly());
+            return TaskEnding.saying(ended, "\n\n" + String.join("\n\n", lines), offered);
         } catch (RuntimeException e) {
             log.error("Self-repair after task {} failed: {}", ctx.taskId(), e.getMessage(), e);
             return ended;
@@ -1159,9 +1156,10 @@ public class SkillSelfRepair {
                 ? "\n\nIts next run uses the changed skill. To run that task now, send:\n/bg "
                         + str(row, "trigger_message")
                 : "";
+        AgentResult report = TaskEnding.saying(ended, rerun, ended.choices());
         // The command the rule names, to click: the report says a later problem is left to him.
-        tell(ctx.userId(), ctx.taskId(), "🔧 Self-repair of " + job.skill(), head + ended.response() + rerun,
-                ended.ownerText() == null ? null : head + ended.ownerText() + rerun,
+        tell(ctx.userId(), ctx.taskId(), "🔧 Self-repair of " + job.skill(), head + report.response(),
+                report.ownerText() == null ? null : head + report.ownerText(),
                 said.contains(leftToOwner(job.skill())) ? List.of(repairCommand(job.skill())) : List.of());
     }
 
