@@ -5064,27 +5064,18 @@
         });
     }
 
-    /** The API keys section of the settings; filled in by loadApiKeys. */
+    /**
+     * A key just made, {name, key}. The server keeps only its hash, so it stays on the page, whatever
+     * draws the settings again, until its owner has copied it.
+     */
+    var madeApiKey = null;
+
+    /** The API keys section of the settings: the keys, filled in by loadApiKeys, and the form for a new one. */
     function addApiKeys(view) {
         var section = node('div', 'settings-section');
         section.id = 'settings-api-keys';
-        view.appendChild(section);
-        loadApiKeys(section);
-    }
-
-    /** @param made the key just made, {name, key}, shown this once; none otherwise */
-    function loadApiKeys(section, made) {
-        apiKeysRequest('GET', '').then(function(data) {
-            renderApiKeys(section, data.keys, made);
-        }).catch(function(e) {
-            section.textContent = 'Failed to load the API keys: ' + e.message;
-        });
-    }
-
-    function renderApiKeys(section, keys, made) {
-        section.textContent = '';
         var title = node('div', 'settings-section-title');
-        title.appendChild(node('span', 'status-dot ' + (keys.length ? 'ok' : 'off')));
+        title.appendChild(node('span', 'status-dot off'));
         title.appendChild(document.createTextNode('API keys for other systems'));
         section.appendChild(title);
         var about = node('div', 'settings-field');
@@ -5093,8 +5084,33 @@
             + 'reports in the Scheduled chat and on Telegram. What is sent goes to the cloud model, through the '
             + 'privacy filter, and is deleted here once its run has ended.'));
         section.appendChild(about);
-        if (made) section.appendChild(buildMadeKey(made));
+        var list = node('div');
+        section.appendChild(list);
+        var newKey = buildApiKeyForm({ name: '', task: '', answers: false }, 'Create key', function(form) {
+            return apiKeysRequest('POST', '', form).then(function(data) {
+                madeApiKey = { name: form.name, key: data.key };
+                newKey.reset();
+                loadApiKeys(section, list);
+            });
+        });
+        section.appendChild(newKey);
+        view.appendChild(section);
+        loadApiKeys(section, list);
+    }
 
+    function loadApiKeys(section, list) {
+        apiKeysRequest('GET', '').then(function(data) {
+            section.querySelector('.status-dot').className = 'status-dot ' + (data.keys.length ? 'ok' : 'off');
+            renderApiKeys(section, list, data.keys);
+        }).catch(function(e) {
+            list.textContent = 'Failed to load the API keys: ' + e.message;
+        }).then(function() {
+            if (madeApiKey) list.prepend(buildMadeKey(madeApiKey));
+        });
+    }
+
+    function renderApiKeys(section, list, keys) {
+        list.textContent = '';
         keys.forEach(function(k) {
             var row = node('div', 'account-row api-key-row');
             row.appendChild(node('span', 'account-name', k.name));
@@ -5110,29 +5126,27 @@
             }
             button('Edit', '', function() {
                 row.replaceWith(buildApiKeyForm(k, 'Save', function(form) {
-                    return apiKeysRequest('PUT', '/' + k.id, form).then(function() { loadApiKeys(section); });
+                    return apiKeysRequest('PUT', '/' + k.id, form).then(function() { loadApiKeys(section, list); });
                 }));
             });
             button('New key', '', function() {
                 if (!confirm('Make a new key for "' + k.name + '"? The one in use stops working at once.')) return;
                 apiKeysRequest('POST', '/' + k.id + '/renew')
-                    .then(function(data) { loadApiKeys(section, { name: k.name, key: data.key }); })
+                    .then(function(data) {
+                        madeApiKey = { name: k.name, key: data.key };
+                        loadApiKeys(section, list);
+                    })
                     .catch(function(e) { showSettingsToast(e.message, true); });
             });
             button('Delete', ' danger', function() {
                 if (!confirm('Delete "' + k.name + '"? Its key stops working at once, and what was sent with it is deleted.')) return;
                 apiKeysRequest('DELETE', '/' + k.id)
-                    .then(function() { loadApiKeys(section); })
+                    .then(function() { loadApiKeys(section, list); })
                     .catch(function(e) { showSettingsToast(e.message, true); });
             });
             row.appendChild(node('div', 'task', k.task));
-            section.appendChild(row);
+            list.appendChild(row);
         });
-
-        section.appendChild(buildApiKeyForm({ name: '', task: '', answers: false }, 'Create key', function(form) {
-            return apiKeysRequest('POST', '', form)
-                .then(function(data) { loadApiKeys(section, { name: form.name, key: data.key }); });
-        }));
     }
 
     /** A key's form, a new one's or an existing one's; {@code save} is handed what it holds. */
@@ -5143,7 +5157,7 @@
         name.value = k.name;
         var task = node('textarea');
         task.placeholder = 'What OwnClaw does when it is called, for example: A log service reports a problem. Find its '
-            + 'cause with server_run, fix it if that is safe, and mail me what you did with smtp_send_email.';
+            + 'cause with server_run, fix it if that is safe, and mail what you did to me@example.com with smtp_send_email.';
         task.value = k.task;
         var answers = node('input');
         answers.type = 'checkbox';
@@ -5155,8 +5169,9 @@
         form.appendChild(name);
         form.appendChild(task);
         form.appendChild(node('div', 'field-hint', 'Every call starts a run, a test from the other system too: say what to do '
-            + 'with one. Nobody watches the run and it cannot ask, so write everything it needs. A skill that logs in '
-            + 'somewhere and changes things is used only if this text has its exact name, because what a caller sends can '
+            + 'with one. Nobody watches the run and it cannot ask, so write everything it needs, addresses and host '
+            + 'names too: it is not shown what OwnClaw remembers about you, and looks that up only if this text says '
+            + 'memory_manage. A skill that logs in somewhere and changes things is used only if this text has its exact name, because what a caller sends can '
             + 'hold a stranger\u2019s text. That text can still influence how a named skill is used: name one that does a '
             + 'single job rather than one that runs any command, where you can.'));
         form.appendChild(answersLine);
@@ -5166,13 +5181,12 @@
             button.disabled = true;
             save({ name: name.value.trim(), task: task.value.trim(), answers: answers.checked }).catch(function(e) {
                 showSettingsToast(e.message, true);
-                button.disabled = false;
-            });
+            }).then(function() { button.disabled = false; });
         });
         return form;
     }
 
-    /** A key just made: the server keeps only its hash, so this is the one time it can be copied. */
+    /** A key just made, with what its caller needs, until its owner says it is copied (madeApiKey). */
     function buildMadeKey(made) {
         var box = node('div', 'settings-field api-key-made');
         var address = location.origin + '/api/call';
@@ -5195,6 +5209,10 @@
             + '?api_key=' + made.key);
         line('Try it', "curl -X POST " + address + " -H 'X-API-Key: " + made.key
             + "' -H 'Content-Type: application/json' -d '{\"title\": \"Test\", \"text\": \"Only a test\"}'");
+        var done = node('button', 'account-btn', 'I have copied it');
+        done.type = 'button';
+        done.addEventListener('click', function() { madeApiKey = null; box.remove(); });
+        box.appendChild(done);
         return box;
     }
 
@@ -6509,6 +6527,7 @@
         keptStates = {};
         unanswered = {};
         lostMessages = [];
+        madeApiKey = null;
         activeTaskId = null;
         steeredChatId = null;
         hideElsewhere(null);

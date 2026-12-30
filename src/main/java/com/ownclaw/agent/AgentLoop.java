@@ -2311,7 +2311,7 @@ public class AgentLoop {
                 result.success(), durationMs,
                 result.success() ? null : action.params(),
                 result.success() ? null : Redactor.scrubVault(result.output(),
-                        context.secretValues()).text(), artifact.label());
+                        context.secretValues()).text(), OutsideText.usageLabel(context, artifact));
 
         // If this tool was tracked as long-running, finalize it -- with the shaped text.
         if (longRunningTaskManager.isActive(context.taskId())) {

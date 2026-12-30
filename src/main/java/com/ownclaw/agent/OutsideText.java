@@ -20,9 +20,10 @@ import java.util.Set;
  * or a fact, whose text a later run would take for the owner's, and for deleting a skill.
  * <p>
  * A run that such a call started ({@link #called}) is held to more, as anybody who gets a line into
- * a log can write what it reads, and it has read that before its first step: what its text names it
- * may use, and still neither write again nor delete; and it looks up facts, past tasks and schedules
- * only when its text names that, as a skill that fetches a page could carry them out.
+ * a log can write what it reads, and it has read that before its first step. It may use the skills its
+ * text names, and still writes no skill again but one it has made itself, and deletes none; nor does
+ * it have one repaired when it ends ({@link SkillSelfRepair}). And it looks up facts, past tasks and
+ * schedules only when its text names that, as a skill that fetches a page could carry them out.
  * <p>
  * One rule for both models: asked by the loop before each of its steps, and by a delegation before
  * each of its calls, whoever wrote them. A self-repair is held to its own, stricter scope instead
@@ -42,8 +43,8 @@ final class OutsideText {
         String guarded = guarded(context, name, params, registry);
         if (guarded == null) return null;
         if (called(context) && (AgentAction.SKILL_CREATE.equals(name) || AgentAction.SKILL_MANAGE.equals(name))) {
-            return "a call from another system started this task, with nobody watching: it deletes no skill, and "
-                    + "writes none again that holds credentials, '" + guarded + "' neither. Finish without that, and "
+            return "a call from another system started this task, with nobody watching: it deletes no skill and "
+                    + "changes none that was there before it, '" + guarded + "' neither. Finish without that, and "
                     + "say in the answer what should change and why: the owner can ask for it in a chat.";
         }
         if (LocalExecutor.namedIn(context.originalMessage(), guarded)) return null;
@@ -56,11 +57,11 @@ final class OutsideText {
     }
 
     /**
-     * Whether a system that called OwnClaw started this task and sent something with its call
-     * ({@code ApiCallService}): the one unattended work that is given files.
+     * Whether a system that called OwnClaw started this task ({@code ApiCallService}): the one
+     * unattended work that is given files, what was sent with each call.
      */
     static boolean called(AgentContext context) {
-        return context.isUnattended() && !context.sharedFiles().isEmpty();
+        return context.isUnattended() && !context.attachmentIds().isEmpty();
     }
 
     /**
@@ -78,12 +79,31 @@ final class OutsideText {
         boolean written = AgentAction.SKILL_CREATE.equals(name);
         Object skill = written ? params == null ? null : params.get("name") : name;
         if (skill == null) return null;
+        if (written && called(context)) {
+            return registry.find(String.valueOf(skill)).map(Tool::name).filter(t -> !madeHere(context, t)).orElse(null);
+        }
         // One that says nothing of its side effects may have them (Tool#declaredSideEffects). What
         // it says is of the code it has, not of the code it would be given.
         return registry.find(String.valueOf(skill))
                 .filter(t -> !t.requiredCredentials().isEmpty()
                         && (written || !Boolean.FALSE.equals(t.declaredSideEffects())))
                 .map(Tool::name).orElse(null);
+    }
+
+    /**
+     * The label on the record of a skill's call: none in a task that another system's call started. The
+     * calls that failed with a PUBLIC one are put before the model that writes the skill's code again
+     * ({@link SkillCuratorService#failures}), and what a caller sent can have made this one.
+     */
+    static com.ownclaw.privacy.Label usageLabel(AgentContext context, Artifact result) {
+        return called(context) ? null : result.label();
+    }
+
+    /** Whether this task made the skill itself: it may correct what it has just written. */
+    private static boolean madeHere(AgentContext context, String skill) {
+        return context.trajectory().turns().stream().anyMatch(t -> t.action() != null && t.observation() != null
+                && t.observation().success() && AgentAction.SKILL_CREATE.equals(t.action().tool())
+                && skill.equals(t.action().params().get("name")));
     }
 
     /**

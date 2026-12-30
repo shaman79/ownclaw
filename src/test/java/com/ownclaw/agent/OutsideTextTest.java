@@ -127,7 +127,7 @@ class OutsideTextTest {
     }
 
     @Test
-    @DisplayName("what a system sent with its call is outside text from the first step: it can be answered from alone, and has no skill with credentials rewritten, deleted or repaired, not even one the task names, and no fact read")
+    @DisplayName("what a system sent with its call is outside text from the first step: it can be answered from alone, and has no skill that was there rewritten, deleted or repaired, not even one the task names, and no fact read")
     void whatACallSent(@TempDir Path tmp) throws Exception {
         // A skill named as a file is among the results: the rule once held only while there was none.
         // With a local model that can take the work, as in production: there an answer before anything
@@ -155,13 +155,28 @@ class OutsideTextTest {
                 told.get(2));
         assertTrue(server.calls.isEmpty());
 
+        // As the skill manager does with a skill that is not there yet: written, and registered.
+        rig.skills.create = p -> {
+            rig.registry.register(new Skill(String.valueOf(p.get("name")), false, List.of(), false));
+            return "Skill '" + p.get("name") + "' created.";
+        };
+        for (int i = 0; i < 2; i++) rig.cloud.codegen.add(SkillCodegenTest.finished(SkillCodegenTest.module("# v" + i)));
         told = run(rig, sent, "Look into what is reported, with server_script",
-                LoopRig.call(AgentAction.SKILL_CREATE, Map.of("name", "server_script", "description", "Does more now")),
-                LoopRig.call(AgentAction.SKILL_MANAGE, Map.of("action", "delete", "name", "server_script")),
-                runServer, SkillSelfRepairTest.problems("Looked.", List.of(Map.of("tool", "server_script", "what", "It must do more."))));
-        assertTrue(told.get(1).contains("it deletes no skill") && told.get(2).contains("it deletes no skill"), told.get(2));
+                write("server_script"), LoopRig.call(AgentAction.SKILL_MANAGE, Map.of("action", "delete", "name", "server_script")),
+                runServer, write("attachment"), write("made_here"), write("made_here"),
+                SkillSelfRepairTest.problems("Looked.", List.of(Map.of("tool", "server_script", "what", "It must do more."))));
+        for (int step : new int[] {1, 2, 4}) {
+            assertTrue(told.get(step).contains("Not run: a call from another system started this task"), told.get(step));
+        }
         assertEquals(1, server.calls.size(), "named, it is used");
+        assertEquals(2, rig.cloud.calls("codegen").size(), "a skill of its own it writes, and corrects");
         assertEquals(0, rig.jdbc.queryForObject("SELECT COUNT(*) FROM skill_repairs", Integer.class));
+        assertEquals(1, rig.jdbc.queryForObject("SELECT COUNT(*) FROM skill_usage WHERE label IS NULL", Integer.class),
+                "what went wrong in it is not put before the model that writes the skill's code again");
+    }
+
+    private static LoopRig.Reply write(String skill) {
+        return LoopRig.call(AgentAction.SKILL_CREATE, Map.of("name", skill, "description", "Does more now"));
     }
 
     /** A run of an API key's call that sent this file: what the cloud was shown at each of its steps. */

@@ -758,14 +758,13 @@ public class SkillSelfRepair {
     private String take(AgentContext ctx, Found f, List<String> offered) {
         String skill = f.skill();
         String problem = String.join(" ", f.what());
-        // What the callers sent can have made the problem up, and the skill's new code would be handed
-        // the credentials the old code had: the same rule as for such a run's own steps (OutsideText).
-        if (OutsideText.called(ctx) && tools.find(skill).filter(t -> !t.requiredCredentials().isEmpty()).isPresent()) {
-            log.info("Task {}: '{}' holds credentials, and a call from another system started the task: no repair "
-                    + "starts.", ctx.taskId(), skill);
+        // What a caller sent can have made the problem up. Such a run changes no skill (OutsideText), and
+        // a repair would do it for the run: with that text as its evidence, and shown the user's facts.
+        if (OutsideText.called(ctx)) {
+            log.info("Task {}: a call from another system started it, so no repair of '{}' starts.", ctx.taskId(), skill);
             event(ctx.userId(), ctx.taskId(), "left", skill, problem, null, ctx.taskId());
-            return "_🔧 " + skill + " did not do its whole job: " + problem + " It holds credentials, so a run that "
-                    + "a call from another system started does not have it repaired: ask for that in a chat._";
+            return "_🔧 " + skill + " did not do its whole job: " + problem + " A run that a call from another system "
+                    + "started has no skill repaired: ask for that in a chat._";
         }
         String tellOwner = null;
         String line;

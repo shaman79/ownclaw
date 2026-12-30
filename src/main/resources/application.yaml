@@ -255,6 +255,9 @@ ownclaw:
     enabled: ${OWNCLAW_SELF_REPAIR_ENABLED:true}
 
 logging:
+  level:
+    # At INFO it writes a request it cannot parse whole, with the API key in its address or header.
+    org.apache.coyote.http11.Http11Processor: warn
   file:
     name: ${OWNCLAW_LOG_FILE:./logs/ownclaw.log}
   logback:

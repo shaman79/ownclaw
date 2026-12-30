@@ -141,7 +141,7 @@ Each call is recorded with the number of secrets removed and identifiers replace
 
 - **Unattended work keeps to its text**: once a scheduled or `/bg` task has read a web page or a mail, it uses a skill that holds credentials and changes things only when the task's own text names that skill. Text on a page cannot make a run that nobody watches change something with a login, rewrite a skill that holds one, delete a skill, set up a schedule or store a fact. This is code, not a request to the model, and holds for both models.
 
-- **Calls from other systems are held to more**: what a caller sends counts as outside text from the first step. A run it starts rewrites no skill that holds credentials, not even one its text names, deletes none, starts no self-repair of one, and reads your facts and past tasks only when its text says so.
+- **Calls from other systems are held to more**: what a caller sends counts as outside text from the first step. A run it starts changes and deletes no skill that was there before it, not even one its text names, and starts no self-repair. It looks up your facts, past tasks and schedules only when its text names `memory_manage` or `schedule_manage`.
 
 - **No runaway work**: a skill that goes silent is stopped (stall detection), and a task ends when it is done, when you press Stop, or when it stops making progress.
 
@@ -250,7 +250,7 @@ curl -X POST https://<host>/api/call -H 'X-API-Key: <key>' \
 - The call is answered once it is stored, and its run starts within seconds. One key has one run at a time: calls that come meanwhile are handled together by the next one, up to 20 at once. A restart of OwnClaw loses none of them.
 - The run is unattended work: it does what you wrote for the key, gets what was sent as a file that is data and not instructions, and reports to the chat of scheduled results and to Telegram. What was sent goes to the cloud model through the privacy filter, and is deleted here when the run has ended.
 - `GET /api/call/<id>` with the same key says how a call goes: `waiting`, `running`, `done` or `failed`. Where the key allows it, `answer` holds what the run answered, and each call then gets a run of its own.
-- Write the key's text so that it stands alone, and name in it, by its exact name, each skill that logs in somewhere and changes things: no other such skill is used. What a caller sends can still influence how a named skill is used, so prefer one that does a single job to one that runs any command.
+- Write the key's text so that it stands alone, with the addresses and host names it needs: such a run is not shown the facts OwnClaw remembers about you. Name in it, by its exact name, each skill that logs in somewhere and changes things: no other such skill is used. What a caller sends can still influence how a named skill is used, so prefer one that does a single job to one that runs any command.
 
 ## Tech stack
 

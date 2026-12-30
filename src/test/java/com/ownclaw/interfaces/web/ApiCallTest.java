@@ -219,15 +219,26 @@ class ApiCallTest {
     }
 
     @Test
-    @DisplayName("what a caller sends is kept as it came, a form without the key in its address; what is not text is refused")
+    @DisplayName("what a caller sends is kept as text the privacy filter can read, a form decoded and without the key in its address; what is not text is refused")
     void whatIsSent() throws Exception {
         String key = newKey(owner, "Logs", false);
         String address = "/api/call?api_key=" + key;
         var form = to(address).header("Content-Type", "application/x-www-form-urlencoded");
-        assertEquals(202, send(form.POST(HttpRequest.BodyPublishers.ofString("title=Disk+full&host=web"))).statusCode());
+        assertEquals(202, send(form.POST(HttpRequest.BodyPublishers.ofString("title=Disk+full\n&by=jan%40example.com&at=100% full"))).statusCode());
+        // curl's -d calls JSON a form, too.
+        assertEquals(202, send(form.POST(HttpRequest.BodyPublishers.ofString("{\"a\": \"b&c=%41\"}"))).statusCode());
         var json = to(address).header("Content-Type", "application/json");
         assertEquals(202, send(json.POST(HttpRequest.BodyPublishers.ofString("{\"title\": \"Plný disk\"}"))).statusCode());
-        assertEquals(List.of("title=Disk+full&host=web", "{\"title\": \"Plný disk\"}"), kept());
+        // Stored, whatever the caller says it reads: a 406 would have it send the call again.
+        var empty = send(to(address).header("Accept", "text/html").header("Content-Type", "image/gif+xml")
+                .POST(HttpRequest.BodyPublishers.noBody()));
+        assertEquals(202, empty.statusCode());
+        assertEquals("waiting", JSON.readTree(empty.body()).get("status").asText());
+        assertEquals(List.of("title: Disk full\nby: jan@example.com\nat: 100% full", "{\"a\": \"b&c=%41\"}",
+                "{\"title\": \"Plný disk\"}", "(Nothing was sent with this call.)"), kept());
+        assertEquals(List.of("text/plain", "text/plain", "application/json", "application/xml"),
+                jdbc.queryForList("SELECT content_type FROM file_attachments ORDER BY rowid", String.class),
+                "the caller's own type could make a picture of it");
 
         var multipart = to(address).header("Content-Type", "multipart/form-data; boundary=b");
         assertEquals(415, send(multipart.POST(HttpRequest.BodyPublishers.ofString(
@@ -235,7 +246,7 @@ class ApiCallTest {
                 "Spring has read it: taken, it would be a call with nothing in it");
         assertEquals(415, send(to(address).POST(HttpRequest.BodyPublishers.ofByteArray(
                 "Pln\u00fd".getBytes(StandardCharsets.ISO_8859_1)))).statusCode(), "not UTF-8, and it does not say so");
-        assertEquals(2, kept().size());
+        assertEquals(4, kept().size());
     }
 
     @Test
@@ -297,6 +308,29 @@ class ApiCallTest {
                 Integer.class));
         apiCalls.runWaiting();
         assertEquals(2, queue.runs.getLast().files().size(), "the calls that came meanwhile run, no longer behind it");
+    }
+
+    @Test
+    @DisplayName("a database that takes no write for a while neither stops a key's calls nor has finished ones run again")
+    void aBusyDatabase() throws Exception {
+        String key = newKey(owner, "Logs", false);
+        String id = sent(key);
+        String busy = "CREATE TRIGGER busy BEFORE UPDATE ON api_calls BEGIN SELECT RAISE(ABORT, 'busy'); END";
+        jdbc.execute(busy);
+        apiCalls.runWaiting();
+        assertEquals(0, queue.runs.size());
+        jdbc.execute("DROP TRIGGER busy");
+        apiCalls.runWaiting();
+        assertEquals(1, queue.runs.size(), "the next poll starts it");
+
+        jdbc.execute(busy);
+        queue.runs.getFirst().end().complete(AgentResult.completed("Cleaned the disk", new AgentTrajectory(), 1));
+        assertEquals("running", asked(key, id).get("status"));
+        jdbc.execute("DROP TRIGGER busy");
+        apiCalls.runWaiting();
+        assertEquals("done", asked(key, id).get("status"));
+        assertEquals(List.of(), kept());
+        assertEquals(1, queue.runs.size());
     }
 
     @Test

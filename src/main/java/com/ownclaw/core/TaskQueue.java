@@ -282,8 +282,14 @@ public class TaskQueue {
                     ? "Task queued: it runs after the task running in this chat."
                     : "Task queued (position " + position + "): every worker is busy.", markOf(task));
         }
-        eventLog.info(task.userId(), null, "task.queued", "Priority P" + task.priority()
-                + (position > 0 ? ", waiting at position " + position : ", started at once"));
+        try {
+            eventLog.info(task.userId(), null, "task.queued", "Priority P" + task.priority()
+                    + (position > 0 ? ", waiting at position " + position : ", started at once"));
+        } catch (RuntimeException e) {
+            // The task runs or waits all the same: thrown from here, whoever submitted it would take it
+            // for refused, and never learn its end.
+            log.warn("A queued task of {} was not written to the events: {}", task.userId(), e.getMessage());
+        }
         return true;
     }
 
@@ -354,7 +360,8 @@ public class TaskQueue {
                     ? agentLoop.executeRepair(task.userId(), task.message(), task.repair())
                     : task.scheduled() ? agentLoop.executeScheduled(task.userId(), task.message(), task.files())
                     : agentLoop.executeFull(task.userId(), task.message(), unattended, null, List.of(), null));
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            // An Error too: whoever waits for this task's end would wait for ever.
             failed(task, e);
             task.done().accept(AgentResult.error(
                     "Internal error: " + e.getMessage(), new AgentTrajectory(), 0));
@@ -577,7 +584,7 @@ public class TaskQueue {
      * the task's ending; what fails before the loop starts reaches here, and without this notice
      * a crash would go unannounced.
      */
-    private void failed(QueuedTask task, Exception e) {
+    private void failed(QueuedTask task, Throwable e) {
         log.error("Task processing failed for user {}: {}", task.userId(), e.getMessage(), e);
         statusEmitter.emit(task.userId(), StatusMessage.Type.FAILED, "An unexpected error occurred.",
                 markOf(task));
@@ -604,9 +611,11 @@ public class TaskQueue {
         }
     }
 
-    /** Whether a task submitted now would be refused: "System busy". */
-    public boolean isFull() {
-        return getQueueSize() >= maxQueuedTasks;
+    /** Whether background work submitted now starts at once ({@link #dispatch}), neither waiting nor refused. */
+    public boolean startsBackground() {
+        synchronized (lock) {
+            return runningOnPool < Math.max(1, workers - 1) && waiting.size() < maxQueuedTasks;
+        }
     }
 
     /**

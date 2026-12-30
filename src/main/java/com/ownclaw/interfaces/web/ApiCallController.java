@@ -73,8 +73,7 @@ public class ApiCallController {
         } catch (CharacterCodingException | IllegalCharsetNameException | UnsupportedCharsetException e) {
             return error(415, "The body is not text in its charset (UTF-8 when it names none).");
         }
-        return ResponseEntity.accepted().body(new Answered(
-                apiCalls.accept(key.get(), text, type.getType() + "/" + type.getSubtype())));
+        return json(202).body(new Answered(apiCalls.accept(key.get(), text, type.getType() + "/" + type.getSubtype())));
     }
 
     /** How a call goes: waiting, running, done or failed, and its answer where the key allows that. */
@@ -82,7 +81,7 @@ public class ApiCallController {
     public ResponseEntity<?> status(HttpServletRequest request, @PathVariable String id) {
         Optional<Key> key = keyOf(request);
         if (key.isEmpty()) return refused();
-        return apiCalls.call(key.get(), id).<ResponseEntity<?>>map(call -> ResponseEntity.ok(new Answered(call)))
+        return apiCalls.call(key.get(), id).<ResponseEntity<?>>map(call -> json(200).body(new Answered(call)))
                 .orElseGet(() -> error(404, "No such call."));
     }
 
@@ -104,6 +103,11 @@ public class ApiCallController {
     }
 
     private static ResponseEntity<?> error(int status, String message) {
-        return ResponseEntity.status(status).body(Map.of("error", message));
+        return json(status).body(Map.of("error", message));
+    }
+
+    /** JSON whatever the caller's Accept says: a call that is stored would otherwise be answered 406. */
+    private static ResponseEntity.BodyBuilder json(int status) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
     }
 }

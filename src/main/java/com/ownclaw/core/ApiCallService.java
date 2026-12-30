@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,21 +19,27 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Other systems call OwnClaw: each with an API key of an account's, which says in the account's own
@@ -77,6 +84,8 @@ public class ApiCallService {
     private final SecureRandom random = new SecureRandom();
     /** The keys a run works for now. */
     private final Set<Long> running = ConcurrentHashMap.newKeySet();
+    /** Ends the database did not take: written at the next poll, or a finished run would run again after a restart. */
+    private final Queue<End> unwritten = new ConcurrentLinkedQueue<>();
     /** OwnClaw is stopping, which cuts off the runs under way: see {@link #ended}. */
     private volatile boolean closing;
 
@@ -135,10 +144,10 @@ public class ApiCallService {
                 ? Optional.of(key) : Optional.empty();
     }
 
-    /** Deletes a key with its calls and what those that wait sent. A run under way goes on, and is delivered. */
+    /** Deletes a key with its calls and what they sent. A run under way goes on, with its files, and is delivered. */
     public boolean delete(String userId, long id) {
         List<String> sent = jdbc.queryForList("SELECT c.file_id FROM api_calls c JOIN api_keys k ON k.id = c.api_key_id "
-                + "WHERE k.id = ? AND k.user_id = ? AND c.status = 'waiting' AND c.file_id IS NOT NULL", String.class, id, userId);
+                + "WHERE k.id = ? AND k.user_id = ? AND c.status <> 'running' AND c.file_id IS NOT NULL", String.class, id, userId);
         if (jdbc.update("DELETE FROM api_keys WHERE id = ? AND user_id = ?", id, userId) == 0) return false;
         sent.forEach(file -> files.delete(userId, file));
         return true;
@@ -186,25 +195,49 @@ public class ApiCallService {
      * Stores a call, to be run soon.
      *
      * @param text what the caller sent, empty when nothing
-     * @param type its content type, without parameters, or null
+     * @param type its content type, without parameters
      */
     public Call accept(Key key, String text, String type) throws IOException {
-        String file = null;
-        if (!text.isBlank()) {
-            // Named and typed by code: a caller's own words stand in the file alone. A text of a type the
-            // model is not shown the text of (a form) is given as plain text.
-            String kept = files.isTextContent(type) ? type : "text/plain";
-            String extension = kept.endsWith("json") ? ".json" : kept.endsWith("xml") ? ".xml" : ".txt";
-            String name = "call-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + extension;
-            file = files.store(key.userId(), name, kept, new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+        // Named and typed by code: a caller's own words stand in the file alone.
+        String format = type.endsWith("json") ? "json" : type.endsWith("xml") ? "xml" : "txt";
+        String sent = text.isBlank() ? "(Nothing was sent with this call.)"
+                : type.equalsIgnoreCase("application/x-www-form-urlencoded") ? fields(text) : text;
+        String file = files.store(key.userId(),
+                "call-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + "." + format,
+                format.equals("txt") ? "text/plain" : "application/" + format,
+                new ByteArrayInputStream(sent.getBytes(StandardCharsets.UTF_8)));
+        String id = UUID.randomUUID().toString();
+        try {
             // Not private, as an upload is: the cloud model reads it, through the filter, as it reads a
             // page. Private, it would keep every result of the run from the cloud.
             files.setCloud(key.userId(), file, true);
+            jdbc.update("INSERT INTO api_calls (id, api_key_id, file_id) VALUES (?, ?, ?)", id, key.id(), file);
+        } catch (RuntimeException e) {
+            files.delete(key.userId(), file);   // the call is refused, and nothing else knows the file
+            throw e;
         }
-        String id = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO api_calls (id, api_key_id, file_id) VALUES (?, ?, ?)", id, key.id(), file);
-        log.info("API call {} came in with key #{}: {}, {} chars", id, key.id(), type, text.length());
+        log.info("API call {} came in with key #{}: {}, {} chars", id, key.id(), format, text.length());
         return new Call(id, "waiting", null);
+    }
+
+    /**
+     * A form's fields as plain text, a line each: percent-encoded, an address or a password in one is
+     * nothing the privacy filter knows.
+     */
+    private static String fields(String form) {
+        // curl's -d calls whatever it sends a form: JSON or XML under that name stays as it is.
+        if ("{[<".indexOf(form.strip().charAt(0)) >= 0) return form;
+        return Arrays.stream(form.split("&")).map(field -> field.strip().split("=", 2))
+                .map(field -> decoded(field[0]) + (field.length > 1 ? ": " + decoded(field[1]) : ""))
+                .collect(Collectors.joining("\n"));
+    }
+
+    private static String decoded(String text) {
+        try {
+            return URLDecoder.decode(text, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return text;   // not encoded, as "100% full": it says what it says
+        }
     }
 
     /** A call made with this key, by the id its caller was given. */
@@ -214,12 +247,22 @@ public class ApiCallService {
                         key.answers() ? row.getString("answer") : null), id, key.id()).stream().findFirst();
     }
 
-    /** Starts a run for each key that has calls waiting and no run under way; none while the queue would refuse it. */
+    /**
+     * Starts a run for each key that has calls waiting and no run under way. Only while it starts at
+     * once: until then the calls wait here, where more of them come together, and not in the queue.
+     */
     @Scheduled(fixedDelay = 5_000L)
     public void runWaiting() {
+        for (int n = unwritten.size(); n > 0; n--) write(unwritten.remove());
         for (Key key : jdbc.query(KEYS + "k.id IN (SELECT api_key_id FROM api_calls WHERE status = 'waiting')", KEY)) {
-            if (taskQueue.isFull()) return;
-            if (running.add(key.id())) run(key);
+            if (closing || !taskQueue.startsBackground()) return;
+            if (!running.add(key.id())) continue;
+            try {
+                run(key);
+            } catch (RuntimeException e) {
+                running.remove(key.id());
+                log.error("No run was started for the calls of API key #{}; the next poll tries again", key.id(), e);
+            }
         }
     }
 
@@ -244,8 +287,8 @@ public class ApiCallService {
                     + "so it is not run again.", new AgentTrajectory(), 0));
             return;
         }
-        List<String> sent = calls.stream().map(Waiting::file).filter(Objects::nonNull).toList();
-        taskQueue.submitScheduled(key.userId(), key.task() + "\n\n" + startedBy(key, calls.size(), sent.size(), cutOff > 0), sent)
+        taskQueue.submitScheduled(key.userId(), key.task() + "\n\n" + startedBy(key, calls.size(), cutOff > 0),
+                        calls.stream().map(Waiting::file).toList())
                 .thenAccept(result -> ended(key, calls, result))
                 .exceptionally(e -> {
                     log.error("The end of a run for API key #{} was not recorded", key.id(), e);
@@ -254,13 +297,15 @@ public class ApiCallService {
     }
 
     /** The last line of a run's text, by code: what started it, and where to find what the callers sent. */
-    private static String startedBy(Key key, int calls, int sent, boolean again) {
+    private static String startedBy(Key key, int calls, boolean again) {
         return "(Started by " + (calls == 1 ? "a call" : calls + " calls") + " to the API key \"" + key.name() + "\". "
-                + (sent == 0 ? "Nothing was sent with " + (calls == 1 ? "it" : "them")
-                : "What was sent with " + (calls == 1 ? "it is the file" : "them is in the files, one for each call,")
-                        + " given with this task")
+                + (calls == 1 ? "What was sent with it is the file" : "What was sent with them is in the files, one for each call,")
+                + " given with this task"
                 + (again ? ". A restart of OwnClaw cut off an earlier run of this: part of the work may be done" : "") + ".)";
     }
+
+    /** What is written when a run has ended: what became of its calls, and the answer their caller may read, if any. */
+    private record End(Key key, List<Waiting> calls, String status, String answer) {}
 
     /**
      * A run has ended: its calls say so, what they sent is deleted, and its result is delivered. One that
@@ -269,22 +314,34 @@ public class ApiCallService {
     private void ended(Key key, List<Waiting> calls, AgentResult result) {
         if (closing && !result.success()) return;
         running.remove(key.id());
+        // The answer of a run that did not complete lists what its tools returned, whole: the owner's to read.
+        write(new End(key, calls, result.success() ? "done" : "failed",
+                key.answers() && result.success() ? result.response() : null));
+        delivery.deliver(key.userId(), () -> conversations.scheduledSession(key.userId()), "API key " + key.name(), result);
+    }
+
+    private void write(End end) {
         try {
-            // The answer of a run that did not complete lists what its tools returned, whole: the owner's to read.
-            mark(calls, result.success() ? "done" : "failed", key.answers() && result.success() ? result.response() : null);
-            for (Waiting call : calls) {
-                if (call.file() == null) continue;
-                files.delete(key.userId(), call.file());
-                jdbc.update("UPDATE api_calls SET file_id = NULL WHERE id = ?", call.id());
-            }
-        } finally {
-            delivery.deliver(key.userId(), () -> conversations.scheduledSession(key.userId()),
-                    "API key " + key.name(), result);
+            mark(end.calls(), end.status(), end.answer());
+            end.calls().forEach(call -> files.delete(end.key().userId(), call.file()));
+            jdbc.update("UPDATE api_calls SET file_id = NULL WHERE id IN " + marks(end.calls()), ids(end.calls()));
+        } catch (DataAccessException e) {
+            log.warn("The end of a run for API key #{} was not written; the next poll tries again: {}", end.key().id(), e.getMessage());
+            unwritten.add(end);
         }
     }
 
+    /** In one statement: all of a run's calls are marked, or none. */
     private void mark(List<Waiting> calls, String status, String answer) {
-        jdbc.batchUpdate("UPDATE api_calls SET status = ?, answer = ? WHERE id = ?",
-                calls.stream().map(call -> new Object[] {status, answer, call.id()}).toList());
+        jdbc.update("UPDATE api_calls SET status = ?, answer = ? WHERE id IN " + marks(calls),
+                Stream.concat(Stream.of(status, answer), Arrays.stream(ids(calls))).toArray());
+    }
+
+    private static String marks(List<Waiting> calls) {
+        return "(" + String.join(", ", Collections.nCopies(calls.size(), "?")) + ")";
+    }
+
+    private static Object[] ids(List<Waiting> calls) {
+        return calls.stream().map(Waiting::id).toArray();
     }
 }
