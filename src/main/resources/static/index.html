@@ -616,7 +616,7 @@
             max-height: 6em;
             overflow-y: auto;
         }
-        #activity-live.visible { display: block }
+        #activity-header[aria-expanded="true"] + #activity-live.visible { display: block }
 
         #activity-steps {
             display: none;
@@ -3079,10 +3079,9 @@
     var authToken  = localStorage.getItem('ownclaw_token');
     var isRegisterMode = true;
     var activityStepList = [];
-    // Open by default. The agent's reasoning trace is already built server-side and
-    // already sent here; collapsing it by default meant the one surface that answers
-    // "what is it doing" was hidden behind a click nobody knew to make.
-    var activityOpen = true;
+    // Folded by default (owner, 2026-12-30): the strip's line says what is going on, for how long
+    // and what it cost; the steps and counters are a click on it away.
+    var activityOpen = false;
     var ws;
     var lastMsgSender = null;
     var heartbeatTimer = null;
@@ -6252,7 +6251,7 @@
         openSteps(open);
     });
 
-    /** The strip's steps and counters shown under its line, or folded away. */
+    /** All that is under the strip's line -- steps, counters, a model's reasoning -- shown, or folded away. */
     function openSteps(open) {
         activityStepsEl.classList.toggle('visible', open);
         activityStats.classList.toggle('visible', open);
@@ -6263,8 +6262,7 @@
     function showActivity(text, detailData) {
         hideLiveLine();
         activityWrap.style.display = 'block';
-        // Reflect the open state on the panel itself, so a default-open trace is actually
-        // rendered rather than only being marked open in a variable.
+        // Reflect the open state on the panel itself, not only in a variable.
         openSteps(activityOpen);
         activitySpinner.classList.remove('done', 'warn', 'red');
         activityLabel.textContent = text;
